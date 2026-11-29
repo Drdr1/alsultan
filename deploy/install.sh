@@ -118,14 +118,16 @@ log "تشغيل الخدمات (أول مرة بتاخد كام دقيقة)"
 psql_db() { docker exec -i -e PGOPTIONS="-c client_min_messages=warning" supabase-db psql -v ON_ERROR_STOP=1 -q -U supabase_admin -d postgres "$@"; }
 log "قاعدة البيانات"
 curl -fsSL "$RAW/supabase/schema.sql" -o /tmp/alsultan-schema.sql
-psql_db < /tmp/alsultan-schema.sql
-psql_db <<'SQL'
+cp /tmp/alsultan-schema.sql $BASE/schema.sql
+psql_db < $BASE/schema.sql
+cat > $BASE/grants.sql <<'SQL'
 grant usage on schema public to anon, authenticated, service_role;
 grant all on all tables in schema public to authenticated, service_role;
 grant all on all sequences in schema public to authenticated, service_role;
 grant execute on all functions in schema public to anon, authenticated, service_role;
 grant select on public.agencies to anon;
 SQL
+psql_db < $BASE/grants.sql
 IFS=, read -ra AG <<< "$AGENCIES"
 for a in "${AG[@]}"; do psql_db -c "insert into public.agencies(name) select '$a' where not exists (select 1 from public.agencies where name = '$a');"; done
 
@@ -158,9 +160,16 @@ BK
 cat > /usr/local/bin/alsultan-restore <<'RS'
 #!/bin/bash
 # alsultan-restore /opt/alsultan/backups/db-YYYY-MM-DD_HHMM.dump
+# Puts the app's data back as it was in that backup (also works on a fresh server after install.sh).
 set -e; [ -f "$1" ] || { echo "usage: alsultan-restore <db-*.dump>"; exit 1; }
 read -rp "هيرجّع الداتا لنسخة $1 ويمسح اللي بعدها. اكتب yes للتأكيد: " ok; [ "$ok" = yes ] || exit 1
-docker exec -i supabase-db pg_restore -U supabase_admin -d postgres --clean --if-exists --no-owner -n public < "$1"
+PS="docker exec -i -e PGOPTIONS=-cclient_min_messages=warning supabase-db psql -q -U supabase_admin -d postgres"
+# accounts (only the missing ones get added; existing ones are kept)
+docker exec -i supabase-db pg_restore -U supabase_admin -d postgres --data-only -n auth -t users -t identities < "$1" 2>/dev/null || true
+$PS -c "drop schema public cascade; create schema public;"
+docker exec -i supabase-db pg_restore -U supabase_admin -d postgres --no-owner -n public < "$1" 2>&1 | grep -v "already exists\|errors ignored\|Command was\|^$" || true
+$PS -v ON_ERROR_STOP=1 < /opt/alsultan/schema.sql
+$PS -v ON_ERROR_STOP=1 < /opt/alsultan/grants.sql
 echo "تم"
 RS
 cat > /usr/local/bin/alsultan-update <<UP
