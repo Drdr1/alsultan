@@ -10,6 +10,9 @@
 # same domain, schema applied, agencies + owner accounts created, nightly backups (DB + shop photos, 30 days),
 # firewall (22/80/443 only). Safe to run again (updates the app and the schema, keeps data and secrets).
 set -euo pipefail
+# everything runs inside main(): with `curl | bash` the script is stdin, and a command that reads stdin
+# (docker exec -i) would otherwise eat the rest of the script and the install would stop silently.
+main() {
 
 BASE=/opt/alsultan
 SB=$BASE/supabase
@@ -213,3 +216,5 @@ echo "اكونتات المديرين:  (محفوظة في $CRED)"
 cat "$CRED"
 echo "الباك أب:          كل يوم الساعة 3 الفجر في $BASE/backups"
 echo "تحديث البرنامج:    sudo alsultan-update"
+}
+main "$@" </dev/null
