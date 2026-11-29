@@ -37,6 +37,12 @@
   --chart-grid: #ECECEF;
   color-scheme: light;
 }
+.theme-gold {
+  --background: 30 18% 4%; --foreground: 40 45% 92%; --card: 30 14% 7%; --muted: 30 10% 13%; --muted-foreground: 38 18% 66%;
+  --border: 40 28% 24%; --primary: 41 61% 56%; --primary-foreground: 30 25% 7%; --ring: 41 61% 56%;
+  --success: 152 55% 50%; --success-soft: 155 40% 11%; --danger: 0 84% 66%; --danger-soft: 0 45% 12%;
+  color-scheme: dark; color: hsl(var(--foreground));
+}
 :root[data-theme="dark"] {
   --background: 240 10% 4%; --foreground: 0 0% 98%; --card: 240 8% 6%; --muted: 240 4% 14%; --muted-foreground: 240 5% 65%;
   --border: 240 4% 17%; --primary: 0 0% 98%; --primary-foreground: 240 6% 10%; --brand: 217 91% 64%; --brand-soft: 222 47% 14%;

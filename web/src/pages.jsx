@@ -440,22 +440,13 @@ export function CustomerPage({ id }) {
 
 /* ================= auth ================= */
 function AuthShell({ children }) {
-  return <div className="relative grid min-h-full lg:grid-cols-2">
-    <ThemeToggle className="absolute end-4 top-4 z-10 lg:end-auto lg:start-4" />
-    <div className="flex items-center justify-center px-5 pb-12 pt-20 lg:py-12">
-      <div className="grid w-full max-w-sm gap-7">{children}</div>
-    </div>
-    <div className="relative hidden flex-col items-center justify-center gap-10 overflow-hidden bg-[#0a0907] p-10 pb-16 text-[#f3e6c4] lg:flex">
-      <div aria-hidden className="pointer-events-none absolute inset-0 bg-[radial-gradient(60%_45%_at_50%_30%,rgba(212,168,74,0.18),transparent_70%)]" />
-      <div aria-hidden className="pointer-events-none absolute inset-x-10 top-0 h-px bg-gradient-to-r from-transparent via-[#d4a84a]/50 to-transparent" />
-      <img src="./logo-banner.jpg" alt="شركة السلطان" className="relative w-full max-w-lg [mask-image:linear-gradient(to_bottom,transparent,#000_22%,#000_78%,transparent),linear-gradient(to_right,transparent,#000_14%,#000_86%,transparent)] [mask-composite:intersect] [-webkit-mask-composite:source-in]" />
-      <div className="relative grid w-full max-w-md gap-6">
-        <h2 className="text-center text-3xl font-bold leading-tight tracking-tight text-[#e9c97a]">دفتر مديونيات المناديب</h2>
-        <div className="grid grid-cols-2 gap-3">
-          {[[Zap, 'تحديث لحظي'], [ShieldCheck, 'حد ائتمان'], [Clock, `أجل ${TERM_DAYS} يوم`], [Archive, 'أرشيف دائم']].map(([I, t]) => <div key={t} className="flex items-center gap-3 rounded-lg border border-[#d4a84a]/20 bg-white/[0.03] p-4"><I className="size-5 shrink-0 text-[#d4a84a]" /><div className="text-sm font-semibold">{t}</div></div>)}
-        </div>
-      </div>
-      <p className="absolute inset-x-0 bottom-6 text-center text-xs text-[#f3e6c4]/50">© {new Date().getFullYear()} السلطان للتوزيع</p>
+  return <div className="theme-gold relative min-h-full overflow-hidden bg-[#0a0907]">
+    <img aria-hidden src="./logo-banner.jpg" alt="" className="pointer-events-none fixed inset-0 h-full w-full scale-110 object-cover opacity-30 blur-2xl" />
+    <div aria-hidden className="pointer-events-none fixed inset-0 bg-[radial-gradient(70%_55%_at_50%_25%,rgba(212,168,74,0.16),transparent_70%),linear-gradient(to_bottom,rgba(10,9,7,0.2),rgba(10,9,7,0.85)_60%)]" />
+    <div className="relative flex min-h-full flex-col items-center px-4 pb-10">
+      <img src="./logo-banner.jpg" alt="شركة السلطان" className="w-full max-w-[860px] [mask-image:linear-gradient(to_bottom,transparent,#000_12%,#000_70%,transparent),linear-gradient(to_right,transparent,#000_12%,#000_88%,transparent)] [mask-composite:intersect] [-webkit-mask-composite:source-in]" />
+      <div className="relative -mt-[5vw] grid w-full max-w-sm gap-6 rounded-2xl border border-[#d4a84a]/25 bg-[#0d0b08]/80 p-6 shadow-[0_20px_60px_rgba(0,0,0,0.6)] backdrop-blur-md sm:p-8 lg:-mt-14">{children}</div>
+      <p className="mt-8 text-center text-xs text-[#f3e6c4]/45">© {new Date().getFullYear()} السلطان للتوزيع</p>
     </div>
   </div>;
 }
@@ -469,7 +460,6 @@ export function LoginPage() {
   const login = useSubmit(async (fd) => signIn(fd.get('username'), fd.get('password')));
   const signup = useSubmit(async (fd) => { if (ags.length && !fd.get('agency_id')) throw new Error('اختار التوكيل اللي شغال فيه'); if (!fd.get('rep_type')) throw new Error('اختار نوع المندوب: قطاعي ولا جملة'); await api.signUp(String(fd.get('username')), String(fd.get('password')), String(fd.get('full_name')).trim(), String(fd.get('rep_type')), fd.get('agency_id') || null); setTab('login'); setDone('تم إنشاء الحساب. الإدارة هتفعّله وبعدها تقدر تدخل.'); });
   return <AuthShell>
-    <img src="./logo-banner.jpg" alt="شركة السلطان" className="w-full rounded-xl lg:hidden" />
     <div><h1 className="text-2xl font-bold tracking-tight">{tab === 'login' ? 'تسجيل الدخول' : 'إنشاء حساب مندوب'}</h1></div>
     {done && <div className="rounded-md border border-success/30 bg-success-soft px-3 py-2.5 text-[0.875rem] text-success">{done}</div>}
     {tab === 'login' ? <form onSubmit={login.submit} className="grid gap-4">
