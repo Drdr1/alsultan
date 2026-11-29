@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Wallet, FileText, UserPlus, Store, AlertTriangle, Lock, TrendingDown, Users, Phone, MapPin, CalendarDays, PencilLine, Check, X, ClipboardCheck, Archive, ShieldCheck, Clock, Zap, BellRing, ChevronLeft, ChevronRight, Search, ArrowRight, Download } from './components/icons.jsx';
-import { money, fmtDate, fmtDT, monthKey, monthLabel, effect, signed, dueOf, dayKey, dayLabeler, missingFor, custodyOf, pendingReceipt, receivedOf, cashSheet, KIND, PERMS, TYPE, REP_TYPE, TERM_DAYS, DAY, parseAmount } from './lib/core.js';
+import { money, fmtDate, fmtDT, monthKey, monthLabel, effect, signed, dueOf, dayKey, dayLabeler, missingFor, custodyOf, pendingReceipt, receivedOf, cashSheet, analyzeCustomer, KIND, PERMS, TYPE, REP_TYPE, TERM_DAYS, DAY, parseAmount } from './lib/core.js';
 import { useApp } from './lib/store.jsx';
 import { downloadXLSX } from './lib/export.js';
 import { statementSheets } from './lib/statement.js';
@@ -323,10 +323,13 @@ export function CustomerPage({ id }) {
   const { data, stats, me, nameOf, summaryOf, can, owner, api, toast, back } = useApp();
   const open = useDialogs();
   const [month, setMonth] = useState('all');
+  // live mode keeps only recent months in memory; the customer's page loads his whole history
+  const [full, setFull] = useState(null);
+  useEffect(() => { let on = true; if (api.customerHistory) api.customerHistory(id).then((l) => on && setFull(l)).catch(() => {}); return () => { on = false; }; }, [api, id, data.transactions]);
   const [del, setDel] = useState(false);
   const [delErr, setDelErr] = useState('');
   const c = data.customers.find((x) => x.id === id);
-  const s = c && stats.get(id);
+  const s = c && (full ? analyzeCustomer(c, full) : stats.get(id));
   const { rows, months, byMonth } = useMemo(() => {
     if (!s) return { rows: [], months: [], byMonth: [] };
     let run = 0; const rows = s.list.map((t) => { run += effect(t); return { t, run }; });
@@ -638,7 +641,7 @@ export function ReportPage() {
         { name: 'كل العملاء', head: ['الكود', 'المحل', 'صاحب المحل', 'التليفون', 'العنوان', 'المندوب', 'التوكيل', 'النوع', 'الحالة', 'الرصيد', 'متأخر (يوم)', 'تاريخ التسجيل'],
           rows: src.customers.map((c) => { const x = stats.get(c.id) || {}; return [c.code || '', c.name, c.owner_name || '', c.phone || '', c.location || '', pn(c.rep_id), ag(c.agency_id), TYPE[c.debt_type] || '', st[c.status || 'approved'] || c.status, x.balance ?? '', x.overdue ? x.overdueDays : '', dt(c.created_at)]; }) },
         { name: 'كل الحركات', head: ['التاريخ', 'النوع', 'كود العميل', 'العميل', 'المندوب', 'رقم الفاتورة', 'المبلغ', 'أثره على الرصيد', 'الحالة', 'ملاحظة', 'سجّلها', 'وقت التسجيل', 'راجعها'],
-          rows: [...src.transactions].sort((a, b) => new Date(a.occurred_at) - new Date(b.occurred_at)).map((t) => { const c = cu.get(t.customer_id) || {}; return [dt(t.occurred_at), KIND[t.kind] || t.kind, c.code || '', c.name || '', pn(t.rep_id), t.invoice_no || '', Number(t.amount), t.status === 'approved' ? effect(t) : 0, st[t.status] || t.status, t.note || '', pn(t.created_by), dt(t.created_at), pn(t.reviewed_by)]; }) },
+          rows: src.transactions.filter((t) => !t.carried).sort((a, b) => new Date(a.occurred_at) - new Date(b.occurred_at)).map((t) => { const c = cu.get(t.customer_id) || {}; return [dt(t.occurred_at), KIND[t.kind] || t.kind, c.code || '', c.name || '', pn(t.rep_id), t.invoice_no || '', Number(t.amount), t.status === 'approved' ? effect(t) : 0, st[t.status] || t.status, t.note || '', pn(t.created_by), dt(t.created_at), pn(t.reviewed_by)]; }) },
         { name: 'التقفيلات', head: ['المندوب', 'اليوم', 'وقت التقفيل', 'تحصيل', 'فواتير', 'مرتجعات', 'استلمت الخزنة', 'وقت الاستلام'],
           rows: [...(src.closings || [])].sort((a, b) => new Date(a.created_at) - new Date(b.created_at)).map((x) => { const y = (src.receipts || []).find((q) => q.closing_id === x.id); return [pn(x.rep_id), x.day, dt(x.created_at), Number(x.collections), Number(x.invoices), Number(x.returns), y ? Number(y.cash) + Number(y.wallet) : 'مستني', y ? dt(y.created_at) : '']; }) },
         { name: 'الخزنة', head: ['الوقت', 'المندوب', 'نقدي', 'فودافون كاش', 'البيان', 'ملاحظة', 'استلم'],

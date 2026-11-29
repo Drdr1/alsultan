@@ -94,6 +94,7 @@ export function effect(t) {
 }
 
 // FIFO: collections pay the oldest debt first. The oldest unpaid part decides overdue.
+export const CARRY_MONTHS = 3; // live mode loads this many months back (plus the current one)
 export function analyzeCustomer(c, txs, now = Date.now()) {
   const list = txs.filter((t) => t.customer_id === c.id).sort((a, b) => new Date(a.occurred_at) - new Date(b.occurred_at) || new Date(a.created_at) - new Date(b.created_at));
   let balance = 0, credit = 0, monthCollected = 0, lastCollection = null;
@@ -470,6 +471,7 @@ export function DemoBackend() {
       commit({ table: 'profiles', type: 'UPDATE', row: p });
     },
     async listAgencies() { return structuredClone(db.agencies); },
+    async customerHistory(id) { const { data, error } = await sb.from('transactions').select('*').eq('customer_id', id).order('occurred_at'); fail(error); return data; },
     async photoUrl(c) { return c?.photo || null; },
     async addAgency(name) {
       const m = requireActive(); if (!isOwner(m)) throw new Error('للمدير العام بس');
@@ -491,14 +493,16 @@ export async function SupabaseBackend() {
   const email = (u) => `${String(u).trim().toLowerCase()}@${CFG.emailDomain || 'alsultan.app'}`;
   const fail = (error) => { if (error) throw new Error(error.message?.replace(/^.*?ERROR:\s*/, '') || 'حصل خطأ'); };
   const profileOf = async (id) => { const { data, error } = await sb.from('profiles').select('*').eq('id', id).single(); fail(error); return data; };
-  const fetchAll = async (table, order) => {
+  const fetchAll = async (table, order, filter = (q) => q) => {
     const out = [];
     for (let from = 0; ; from += 1000) {
-      const { data, error } = await sb.from(table).select('*').order(order).range(from, from + 999);
+      const { data, error } = await filter(sb.from(table).select('*')).order(order).range(from, from + 999);
       fail(error); out.push(...data); if (data.length < 1000) break;
     }
     return out;
   };
+  let changed = () => {}; // own writes refresh the screen right away, without waiting for realtime
+  const done = (x) => { changed(); return x; };
   return {
     mode: 'live',
     async session() { const { data } = await sb.auth.getSession(); return data.session ? profileOf(data.session.user.id) : null; },
@@ -514,8 +518,21 @@ export async function SupabaseBackend() {
     },
     async signOut() { await sb.auth.signOut(); },
     async loadAll() {
-      const [agencies, profiles, customers, transactions, closings, receipts, cash_closings] = await Promise.all([fetchAll('agencies', 'name'), fetchAll('profiles', 'created_at'), fetchAll('customers', 'created_at'), fetchAll('transactions', 'occurred_at'), fetchAll('day_closings', 'day'), fetchAll('cash_receipts', 'created_at'), fetchAll('cash_closings', 'created_at')]);
-      return { agencies, profiles, customers, transactions, closings, receipts, cash_closings };
+      // Only recent months are loaded; older history comes as carried balances (unpaid invoices + credit), so the
+      // phones stay fast after years of entries. A customer's full history is loaded when his page is opened.
+      const cut = new Date(); cut.setHours(0, 0, 0, 0); cut.setDate(1); cut.setMonth(cut.getMonth() - CARRY_MONTHS);
+      const iso = cut.toISOString();
+      const carriedP = (async () => { const out = []; for (let from = 0; ; from += 1000) { const { data, error } = await sb.rpc('carried_balances', { p_before: iso }).range(from, from + 999); fail(error); out.push(...data); if (data.length < 1000) break; } return out; })();
+      const [agencies, profiles, customers, recent, closings, receipts, cash_closings, carried] = await Promise.all([fetchAll('agencies', 'name'), fetchAll('profiles', 'created_at'), fetchAll('customers', 'created_at'), fetchAll('transactions', 'occurred_at', (q) => q.or(`occurred_at.gte.${iso},status.eq.pending`)), fetchAll('day_closings', 'day'), fetchAll('cash_receipts', 'created_at'), fetchAll('cash_closings', 'created_at'), carriedP]);
+      const repOf = new Map(customers.map((c) => [c.id, c.rep_id])), lastSeen = new Set();
+      const carry = [];
+      for (const x of carried) {
+        const base = { customer_id: x.customer_id, rep_id: repOf.get(x.customer_id), status: 'approved', note: 'رصيد مرحّل', carried: true };
+        if (x.kind === 'credit') carry.push({ ...base, id: 'carry-cr-' + x.customer_id, kind: 'correction', amount: Number(x.amount), occurred_at: new Date(cut.getTime() - 1000).toISOString(), created_at: iso });
+        else if (x.kind !== 'last') carry.push({ ...base, id: 'carry-' + x.tx_id, kind: x.kind, invoice_no: x.invoice_no, amount: Number(x.amount), occurred_at: x.occurred_at, created_at: x.occurred_at });
+        if (x.last_collection && !lastSeen.has(x.customer_id)) { lastSeen.add(x.customer_id); carry.push({ ...base, id: 'carry-lc-' + x.customer_id, kind: 'collection', amount: 0, occurred_at: x.last_collection, created_at: x.last_collection }); }
+      }
+      return { agencies, profiles, customers, transactions: [...carry, ...recent], closings, receipts, cash_closings };
     },
     async photoUrl(c) { if (!c?.photo) return null; if (c.photo.startsWith('data:')) return c.photo; const { data } = await sb.storage.from('shop-photos').createSignedUrl(c.photo, 3600); return data?.signedUrl || null; },
     async addCustomer(c) {
@@ -527,22 +544,23 @@ export async function SupabaseBackend() {
         const { error: e } = await sb.storage.from('shop-photos').upload(photo, blob, { contentType: 'image/jpeg' }); fail(e);
       }
       const { data, error } = await sb.rpc('add_customer', { p_photo: photo, p_name: c.name, p_phone: c.phone, p_location: c.location, p_debt_type: null, p_opening: c.opening || 0, p_opening_date: c.opening_date || null, p_rep_id: c.rep_id || null, p_owner_name: c.owner_name || null });
-      fail(error); return data;
+      fail(error); return done(data);
     },
-    async codeCustomer(id, approve, code) { const { error } = await sb.rpc('code_customer', { p_id: id, p_approve: !!approve, p_code: code || null }); fail(error); },
-    async receive({ closing_id, rep_id, cash, wallet, note }) { const { data, error } = await sb.from('cash_receipts').insert({ closing_id: closing_id || null, rep_id, cash: Number(cash) || 0, wallet: Number(wallet) || 0, note: note || null }).select().single(); fail(error); return data; },
-    async deleteCustomer(id) { const { error } = await sb.rpc('delete_customer', { p_id: id }); fail(error); },
-    async closeCash({ agency_id, note, sheet }) { const { data, error } = await sb.rpc('close_cash', { p_agency: agency_id, p_note: note || null, p_rows: sheet?.rows || [] }); fail(error); return data; },
-    async closeDay({ note } = {}) { const { data, error } = await sb.from('day_closings').insert({ note: note || null }).select().single(); fail(error); return data; },
+    async codeCustomer(id, approve, code) { const { error } = await sb.rpc('code_customer', { p_id: id, p_approve: !!approve, p_code: code || null }); fail(error); changed(); },
+    async receive({ closing_id, rep_id, cash, wallet, note }) { const { data, error } = await sb.from('cash_receipts').insert({ closing_id: closing_id || null, rep_id, cash: Number(cash) || 0, wallet: Number(wallet) || 0, note: note || null }).select().single(); fail(error); return done(data); },
+    async deleteCustomer(id) { const { error } = await sb.rpc('delete_customer', { p_id: id }); fail(error); changed(); },
+    async closeCash({ agency_id, note, sheet }) { const { data, error } = await sb.rpc('close_cash', { p_agency: agency_id, p_note: note || null, p_rows: sheet?.rows || [] }); fail(error); return done(data); },
+    async closeDay({ note } = {}) { const { data, error } = await sb.from('day_closings').insert({ note: note || null }).select().single(); fail(error); return done(data); },
     async addTransaction(t) {
       const row = { customer_id: t.customer_id, rep_id: t.rep_id, kind: t.kind, amount: t.amount, note: t.note || null, corrects_id: t.corrects_id || null, invoice_no: t.invoice_no || null };
-      const { data, error } = await sb.from('transactions').insert(row).select().single(); fail(error); return data;
+      const { data, error } = await sb.from('transactions').insert(row).select().single(); fail(error); return done(data);
     },
-    async reviewTransaction(id, approve) { const { error } = await sb.from('transactions').update({ status: approve ? 'approved' : 'rejected' }).eq('id', id); fail(error); },
-    async updateProfile(id, patch) { const { error } = await sb.from('profiles').update(patch).eq('id', id); fail(error); },
+    async reviewTransaction(id, approve) { const { error } = await sb.from('transactions').update({ status: approve ? 'approved' : 'rejected' }).eq('id', id); fail(error); changed(); },
+    async updateProfile(id, patch) { const { error } = await sb.from('profiles').update(patch).eq('id', id); fail(error); changed(); },
     async listAgencies() { const { data, error } = await sb.from('agencies').select('id,name').order('name'); fail(error); return data; },
-    async addAgency(name) { const { data, error } = await sb.from('agencies').insert({ name: String(name || '').trim() }).select().single(); fail(error); return data; },
+    async addAgency(name) { const { data, error } = await sb.from('agencies').insert({ name: String(name || '').trim() }).select().single(); fail(error); return done(data); },
     onChange(cb) {
+      changed = () => cb({ type: 'LOCAL' });
       sb.channel('alsultan-live')
         .on('postgres_changes', { event: '*', schema: 'public' }, (p) => cb({ table: p.table, type: p.eventType, row: p.new, remote: true }))
         .subscribe((status) => cb({ type: 'STATUS', status }));

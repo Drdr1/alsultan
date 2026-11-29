@@ -530,6 +530,40 @@ end $$;
 -- Row Level Security
 -- ---------------------------------------------------------------------
 -- ---------------------------------------------------------------------
+-- Carried balances: the app loads only recent months; for everything before p_before it gets, per customer,
+-- the debits still unpaid (FIFO, oldest paid first, like the app), any extra credit, and the last collection.
+-- security invoker: RLS decides which customers you see.
+-- ---------------------------------------------------------------------
+create or replace function public.carried_balances(p_before timestamptz)
+returns table (customer_id uuid, rep_id uuid, tx_id uuid, kind text, invoice_no text, occurred_at timestamptz, amount numeric, last_collection timestamptz)
+language sql stable security invoker set search_path = public as $$
+  with t as (
+    select t.*, case when kind in ('collection','return') then -amount else amount end as e
+    from public.transactions t where t.status = 'approved' and t.occurred_at < p_before
+  ), cr as (
+    select customer_id, sum(-e) as credit, max(occurred_at) filter (where kind = 'collection') as last_col
+    from t where e < 0 group by customer_id
+  ), d as (
+    select t.*, sum(e) over (partition by t.customer_id order by t.occurred_at, t.created_at, t.id) as cum
+    from t where e > 0
+  ), tot as (select customer_id, sum(e) as debit from t where e > 0 group by customer_id)
+  select d.customer_id, d.rep_id, d.id, d.kind, d.invoice_no, d.occurred_at,
+         least(d.e, d.cum - coalesce(cr.credit, 0)), cr.last_col
+  from d left join cr using (customer_id)
+  where d.cum - coalesce(cr.credit, 0) > 0.009
+  union all
+  select cr.customer_id, (select rep_id from public.customers c where c.id = cr.customer_id), null, 'credit', null, null,
+         -(cr.credit - coalesce(tot.debit, 0)), cr.last_col
+  from cr left join tot using (customer_id)
+  where cr.credit - coalesce(tot.debit, 0) > 0.009
+  union all
+  select cr.customer_id, null, null, 'last', null, null, 0, cr.last_col
+  from cr left join tot using (customer_id)
+  where cr.credit - coalesce(tot.debit, 0) <= 0.009
+    and not exists (select 1 from d where d.customer_id = cr.customer_id and d.cum - cr.credit > 0.009);
+$$;
+
+-- ---------------------------------------------------------------------
 -- حذف تاجر
 -- ---------------------------------------------------------------------
 create or replace function public.delete_customer(p_id uuid) returns void
