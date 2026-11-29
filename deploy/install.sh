@@ -177,7 +177,33 @@ cat > /usr/local/bin/alsultan-update <<UP
 # get the latest app version and schema (data and secrets are kept)
 curl -fsSL $RAW/deploy/install.sh | SKIP_DEPS=1 bash -s -- "$DOMAIN"
 UP
-chmod +x /usr/local/bin/alsultan-backup /usr/local/bin/alsultan-restore /usr/local/bin/alsultan-update
+cat > /usr/local/bin/alsultan-offsite-setup <<'OS'
+#!/bin/bash
+# Send a copy of every nightly backup to Cloudflare R2 (outside Hetzner). Asks for the R2 keys once.
+set -e
+command -v rclone >/dev/null || curl -fsSL https://rclone.org/install.sh | bash >/dev/null
+read -rp "R2 Account ID: " ACC; read -rp "R2 Access Key ID: " KEY; read -rsp "R2 Secret Access Key: " SEC; echo; read -rp "Bucket name: " BUCKET
+mkdir -p /root/.config/rclone
+cat > /root/.config/rclone/rclone.conf <<CONF
+[r2]
+type = s3
+provider = Cloudflare
+access_key_id = $KEY
+secret_access_key = $SEC
+endpoint = https://$ACC.r2.cloudflarestorage.com
+acl = private
+CONF
+chmod 600 /root/.config/rclone/rclone.conf
+cat > /opt/alsultan/offsite.sh <<SH
+#!/bin/bash
+# copy tonight's backup files to R2 and keep 30 days there
+for f in "\$@"; do rclone copy "\$f" r2:$BUCKET/; done
+rclone delete --min-age 30d r2:$BUCKET/
+SH
+chmod 700 /opt/alsultan/offsite.sh
+/usr/local/bin/alsultan-backup && rclone ls r2:$BUCKET/ | tail -3 && echo "تمام: الباك أب بيتبعت لـ R2 كل ليلة"
+OS
+chmod +x /usr/local/bin/alsultan-backup /usr/local/bin/alsultan-restore /usr/local/bin/alsultan-update /usr/local/bin/alsultan-offsite-setup
 echo "0 3 * * * root /usr/local/bin/alsultan-backup >> /var/log/alsultan-backup.log 2>&1" > /etc/cron.d/alsultan-backup
 /usr/local/bin/alsultan-backup || true
 
