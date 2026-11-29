@@ -180,6 +180,28 @@ cat > /usr/local/bin/alsultan-update <<UP
 # get the latest app version and schema (data and secrets are kept)
 curl -fsSL $RAW/deploy/install.sh | SKIP_DEPS=1 bash -s -- "$DOMAIN"
 UP
+cat > /usr/local/bin/alsultan-reset <<'RS'
+#!/bin/bash
+# Before launch: wipe all test data (customers, invoices, collections, closings, cash, photos, every account
+# except the owners). Agencies and owner logins stay. A backup is taken first.
+set -e
+read -rp "This deletes ALL customers, transactions, cash records and every account except the owners. Type RESET to confirm: " ok
+[ "$ok" = RESET ] || { echo "Cancelled"; exit 1; }
+/usr/local/bin/alsultan-backup && echo "Backup taken in /opt/alsultan/backups"
+docker exec -i supabase-db psql -v ON_ERROR_STOP=1 -q -U supabase_admin -d postgres <<'SQL'
+begin;
+set local session_replication_role = replica;
+truncate public.cash_closings, public.cash_receipts, public.transactions, public.day_closings, public.customers, public.audit_log;
+delete from public.profiles where not coalesce(is_owner, false);
+delete from auth.identities where user_id not in (select id from public.profiles);
+delete from auth.users where id not in (select id from public.profiles);
+delete from storage.objects where bucket_id = 'shop-photos';
+commit;
+SQL
+find /opt/alsultan/supabase/volumes/storage -type d -name shop-photos -prune -exec sh -c 'rm -rf "$1"/*' _ {} \; 2>/dev/null || true
+echo "Done: test data wiped. Owners left:"
+docker exec supabase-db psql -U supabase_admin -d postgres -tAc "select username from public.profiles order by 1"
+RS
 cat > /usr/local/bin/alsultan-offsite-setup <<'OS'
 #!/bin/bash
 # Send a copy of every nightly backup to Cloudflare R2 (outside Hetzner). Asks for the R2 keys once.
@@ -206,7 +228,7 @@ SH
 chmod 700 /opt/alsultan/offsite.sh
 /usr/local/bin/alsultan-backup && rclone ls r2:$BUCKET/ | tail -3 && echo "OK: backups are copied to R2 every night"
 OS
-chmod +x /usr/local/bin/alsultan-backup /usr/local/bin/alsultan-restore /usr/local/bin/alsultan-update /usr/local/bin/alsultan-offsite-setup
+chmod +x /usr/local/bin/alsultan-reset /usr/local/bin/alsultan-backup /usr/local/bin/alsultan-restore /usr/local/bin/alsultan-update /usr/local/bin/alsultan-offsite-setup
 echo "0 3 * * * root /usr/local/bin/alsultan-backup >> /var/log/alsultan-backup.log 2>&1" > /etc/cron.d/alsultan-backup
 /usr/local/bin/alsultan-backup || true
 
@@ -216,5 +238,6 @@ echo "Owner accounts:  (saved in $CRED)"
 cat "$CRED"
 echo "Backups:         every day at 3 AM in $BASE/backups"
 echo "Update the app:  sudo alsultan-update"
+echo "Wipe test data:  sudo alsultan-reset   (before launch only)"
 }
 main "$@" </dev/null
