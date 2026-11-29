@@ -592,6 +592,49 @@ drop trigger if exists cash_receipts_lock on public.cash_receipts;
 create trigger cash_receipts_lock before update or delete on public.cash_receipts
   for each row execute function public.no_receipt_change();
 
+-- تقفيل الخزنة: once per agency per day the cashier closes his day and the sheet goes to the owners.
+-- Money totals are computed here from the receipts; rows is the per-rep sheet as shown on screen.
+create table if not exists public.cash_closings (
+  id          uuid primary key default gen_random_uuid(),
+  day         date not null,
+  agency_id   uuid not null references public.agencies(id),
+  collections numeric(14,2) not null default 0,
+  cash        numeric(14,2) not null default 0,
+  wallet      numeric(14,2) not null default 0,
+  custody     numeric(14,2) not null default 0,
+  rows        jsonb not null default '[]'::jsonb,
+  note        text,
+  created_by  uuid not null references public.profiles(id),
+  created_at  timestamptz not null default now(),
+  unique (day, agency_id)
+);
+
+create or replace function public.close_cash(p_day date, p_agency uuid, p_note text, p_collections numeric, p_rows jsonb)
+returns public.cash_closings language plpgsql security definer set search_path = public as $$
+declare x public.cash_closings;
+begin
+  if not public.has_perm('cash') then raise exception 'تقفيل الخزنة لموظف الخزنة بس'; end if;
+  if not public.is_owner() and not exists (select 1 from public.profiles me, jsonb_array_elements(me.scopes) s where me.id = auth.uid() and s->>'agency_id' = p_agency::text) then
+    raise exception 'التوكيل ده مش عندك';
+  end if;
+  if p_day > public.cairo_today() then raise exception 'اليوم ده لسه مجاش'; end if;
+  if exists (select 1 from public.cash_closings where day = p_day and agency_id = p_agency) then raise exception 'الخزنة اتقفلت اليوم ده قبل كده'; end if;
+  insert into public.cash_closings (day, agency_id, collections, cash, wallet, custody, rows, note, created_by)
+  select p_day, p_agency, coalesce(p_collections, 0),
+    coalesce(sum(r.cash), 0), coalesce(sum(r.wallet), 0),
+    (select coalesce(sum(greatest(public.rep_custody(p.id), 0)), 0) from public.profiles p where p.role = 'rep' and p.agency_id = p_agency),
+    coalesce(p_rows, '[]'::jsonb), nullif(trim(p_note), ''), auth.uid()
+  from public.cash_receipts r join public.profiles p on p.id = r.rep_id
+  where p.agency_id = p_agency and (r.created_at at time zone 'Africa/Cairo')::date = p_day
+  returning * into x;
+  return x;
+end $$;
+
+alter table public.cash_closings enable row level security;
+drop policy if exists cash_closings_select on public.cash_closings;
+create policy cash_closings_select on public.cash_closings for select using (
+  public.is_owner() or exists (select 1 from public.profiles me, jsonb_array_elements(me.scopes) s where me.id = auth.uid() and me.role = 'admin' and s->>'agency_id' = cash_closings.agency_id::text));
+
 alter table public.cash_receipts enable row level security;
 drop policy if exists receipts_select on public.cash_receipts;
 create policy receipts_select on public.cash_receipts for select using (rep_id = auth.uid() or public.can_manage_rep(rep_id));
@@ -653,6 +696,7 @@ do $$ begin
   begin alter publication supabase_realtime add table public.agencies;     exception when duplicate_object then null; end;
   begin alter publication supabase_realtime add table public.day_closings; exception when duplicate_object then null; end;
   begin alter publication supabase_realtime add table public.cash_receipts; exception when duplicate_object then null; end;
+  begin alter publication supabase_realtime add table public.cash_closings; exception when duplicate_object then null; end;
 end $$;
 
 -- ---------------------------------------------------------------------

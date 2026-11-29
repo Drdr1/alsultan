@@ -88,12 +88,12 @@ const SHORT = { home: 'الرئيسية', approvals: 'الطلبات', accounts:
 const TITLES = { home: 'لوحة التحكم', reps: 'المناديب', customers: 'العملاء', overdue: 'العملاء المتأخرين', approvals: 'الطلبات (تصحيح، مرتجع، تكويد)', accounts: 'حسابات جديدة', report: 'النتيجة', cash: 'الخزنة', settings: 'الإعدادات والصلاحيات' };
 
 function BellMenu() {
-  const { overdue, go, me, nameOf, stats, overLimit, idleReps, unclosedReps, agency } = useApp();
+  const { overdue, go, me, nameOf, stats, overLimit, idleReps, unclosedReps, cashReports, agency, agencyName, setAgency, nav } = useApp();
   const mineAg = (r) => me.role !== 'admin' || agency === 'all' || r.agency_id === agency;
   const reps = overLimit.filter(({ r }) => mineAg(r));
   const idle = me.role === 'admin' ? idleReps.filter(mineAg) : [];
   const unc = me.role === 'admin' ? unclosedReps.filter((x) => mineAg(x.r)) : [];
-  const count = overdue.length + reps.length + idle.length + unc.length;
+  const count = overdue.length + reps.length + idle.length + unc.length + cashReports.length;
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
   useEffect(() => { const h = (e) => !ref.current?.contains(e.target) && setOpen(false); document.addEventListener('mousedown', h); return () => document.removeEventListener('mousedown', h); }, []);
@@ -110,6 +110,10 @@ function BellMenu() {
         {reps.map(({ r, s }) => <button key={r.id} onClick={() => { setOpen(false); if (me.role === 'admin') go({ name: 'rep', id: r.id }); }} className="flex w-full items-start gap-3 rounded-md p-2.5 text-start hover:bg-muted">
           <span className="mt-1.5 size-2 shrink-0 rounded-full bg-warning" />
           <span className="min-w-0 flex-1"><span className="flex items-center gap-2"><span className="truncate text-sm font-medium">{r.id === me.id ? 'انت' : r.full_name}</span><span className="shrink-0 text-xs font-medium text-warning">عدّى حد الائتمان</span></span><span className="block text-xs text-muted-foreground">المديونية {money(s.total)} من {money(s.limit)} ج.م</span></span>
+        </button>)}
+        {cashReports.map((x) => <button key={'c' + x.id} onClick={() => { setOpen(false); setAgency(x.agency_id); go({ name: 'cash', day: x.day }); }} className="flex w-full items-start gap-3 rounded-md p-2.5 text-start hover:bg-muted">
+          <span className="mt-1.5 size-2 shrink-0 rounded-full bg-success" />
+          <span className="min-w-0 flex-1"><span className="flex items-center gap-2"><span className="truncate text-sm font-medium">تقفيل الخزنة · {agencyName(x.agency_id)}</span><span className="shrink-0 text-xs text-muted-foreground">{fmtDate(x.day + 'T12:00:00')}</span></span><span className="block text-xs text-muted-foreground">استلم {money(Number(x.cash) + Number(x.wallet))} ج.م · نقدي {money(x.cash)} · فودافون {money(x.wallet)}{Number(x.custody) > 0.009 ? ` · عهدة ${money(x.custody)}` : ''}</span></span>
         </button>)}
         {unc.map(({ r, day }) => <button key={'u' + r.id} onClick={() => { setOpen(false); go({ name: 'rep', id: r.id }); }} className="flex w-full items-start gap-3 rounded-md p-2.5 text-start hover:bg-muted">
           <span className="mt-1.5 size-2 shrink-0 rounded-full bg-warning" />

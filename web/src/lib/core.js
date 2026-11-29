@@ -35,6 +35,21 @@ export function custodyOf(closings, receipts, repId) {
   const due = (closings || []).filter((x) => x.rep_id === repId && done.has(x.id)).reduce((a, x) => a + Number(x.collections), 0);
   return Math.round((due - rc.reduce((a, x) => a + Number(x.cash) + Number(x.wallet), 0)) * 100) / 100;
 }
+// The cashier's day sheet for one agency: per rep, what he collected that day, what the cash office got that day
+// (cash / Vodafone Cash) and the custody left on him at the end of the day.
+export function cashSheet({ reps, closings, receipts, transactions, day }) {
+  const end = new Date(day + 'T00:00:00').getTime() + DAY;
+  const asOf = (x) => new Date(x.created_at).getTime() < end;
+  const rows = reps.map((r) => {
+    const label = dayLabeler(closings, transactions, r.id);
+    const col = transactions.filter((t) => t.rep_id === r.id && t.kind === 'collection' && t.status === 'approved' && label(t) === day).reduce((a, t) => a + Number(t.amount), 0);
+    const rc = (receipts || []).filter((x) => x.rep_id === r.id && dayKey(x.created_at) === day);
+    const cash = rc.reduce((a, x) => a + Number(x.cash), 0), wallet = rc.reduce((a, x) => a + Number(x.wallet), 0);
+    return { rep_id: r.id, name: r.full_name, col, cash, wallet, got: cash + wallet, custody: custodyOf((closings || []).filter(asOf), (receipts || []).filter(asOf), r.id) };
+  }).filter((x) => x.col || x.got || x.custody > 0.009);
+  const sum = (k) => Math.round(rows.reduce((a, x) => a + x[k], 0) * 100) / 100;
+  return { rows, col: sum('col'), cash: sum('cash'), wallet: sum('wallet'), got: sum('got'), custody: sum('custody') };
+}
 export const pendingReceipt = (closings, receipts, repId) => (closings || []).filter((x) => (!repId || x.rep_id === repId) && !(receipts || []).some((r) => r.closing_id === x.id));
 export const dayKey = (d = Date.now()) => { const x = new Date(d); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; };
 // A rep's day has no fixed hours: it stays open until he closes it, and the next day starts right after.
@@ -233,7 +248,7 @@ export function DemoBackend() {
   const SKEY = 'alsultan-demo-session';
   let memSession = null;
   let db = safe(() => JSON.parse(localStorage.getItem(KEY)), null) || demoSeed();
-  db.closings ||= []; db.receipts ||= [];
+  db.closings ||= []; db.receipts ||= []; db.cash_closings ||= [];
   const persist = () => safe(() => localStorage.setItem(KEY, JSON.stringify(db)));
   persist();
   const ch = 'BroadcastChannel' in window ? new BroadcastChannel(KEY) : null;
@@ -318,9 +333,9 @@ export function DemoBackend() {
     },
     async signOut() { setSession(null); },
     async loadAll() {
-      const m = me(); if (!m) return { agencies: [], profiles: [], customers: [], transactions: [], closings: [], receipts: [] };
+      const m = me(); if (!m) return { agencies: [], profiles: [], customers: [], transactions: [], closings: [], receipts: [], cash_closings: [] };
       if (m.role === 'admin') {
-        if (isOwner(m)) return structuredClone({ agencies: db.agencies, profiles: db.profiles, customers: db.customers, transactions: db.transactions, closings: db.closings, receipts: db.receipts });
+        if (isOwner(m)) return structuredClone({ agencies: db.agencies, profiles: db.profiles, customers: db.customers, transactions: db.transactions, closings: db.closings, receipts: db.receipts, cash_closings: db.cash_closings });
         const reps = new Set(db.profiles.filter((p) => repVisible(m, p.id)).map((p) => p.id));
         return structuredClone({
           agencies: db.agencies.filter((a) => (m.scopes || []).some((x) => x.agency_id === a.id)),
@@ -329,9 +344,10 @@ export function DemoBackend() {
           transactions: db.transactions.filter((t) => reps.has(t.rep_id)),
           closings: db.closings.filter((x) => reps.has(x.rep_id)),
           receipts: db.receipts.filter((x) => reps.has(x.rep_id)),
+          cash_closings: db.cash_closings.filter((x) => (m.scopes || []).some((y) => y.agency_id === x.agency_id)),
         });
       }
-      return structuredClone({ agencies: db.agencies.filter((a) => a.id === m.agency_id), profiles: [m], customers: db.customers.filter((c) => c.rep_id === m.id), transactions: db.transactions.filter((t) => t.rep_id === m.id), closings: db.closings.filter((x) => x.rep_id === m.id), receipts: db.receipts.filter((x) => x.rep_id === m.id) });
+      return structuredClone({ agencies: db.agencies.filter((a) => a.id === m.agency_id), profiles: [m], customers: db.customers.filter((c) => c.rep_id === m.id), transactions: db.transactions.filter((t) => t.rep_id === m.id), closings: db.closings.filter((x) => x.rep_id === m.id), receipts: db.receipts.filter((x) => x.rep_id === m.id), cash_closings: [] });
     },
     async addCustomer({ name, owner_name, phone, location, photo, opening, opening_date, rep_id }) {
       const m = requireActive();
@@ -381,6 +397,15 @@ export function DemoBackend() {
       }
       const x = { id: uid(), rep_id, closing_id: closing_id || null, cash: c, wallet: w, note: (note || '').trim(), created_by: m.id, created_at: new Date().toISOString() };
       db.receipts.push(x); commit({ table: 'cash_receipts', type: 'INSERT', row: x }); return x;
+    },
+    // تقفيل الخزنة: the day's sheet goes to the owners (once per agency per day)
+    async closeCash({ day, agency_id, note }) {
+      const m = requireActive(); if (!hasPerm(m, 'cash')) throw new Error('تقفيل الخزنة لموظف الخزنة بس');
+      if (!isOwner(m) && !(m.scopes || []).some((x) => x.agency_id === agency_id)) throw new Error('التوكيل ده مش عندك');
+      if (db.cash_closings.some((x) => x.day === day && x.agency_id === agency_id)) throw new Error('الخزنة اتقفلت اليوم ده قبل كده');
+      const sh = cashSheet({ reps: db.profiles.filter((p) => p.role === 'rep' && p.agency_id === agency_id), closings: db.closings, receipts: db.receipts, transactions: db.transactions, day });
+      const x = { id: uid(), day, agency_id, collections: sh.col, cash: sh.cash, wallet: sh.wallet, custody: sh.custody, rows: sh.rows, note: (note || '').trim(), created_by: m.id, created_at: new Date().toISOString() };
+      db.cash_closings.push(x); commit({ table: 'cash_closings', type: 'INSERT', row: x }); return x;
     },
     async deleteCustomer(id) {
       const m = requireActive(); if (!hasPerm(m, 'coding')) throw new Error('حذف التاجر محتاج صلاحية تكويد العملاء');
@@ -469,8 +494,8 @@ export async function SupabaseBackend() {
     },
     async signOut() { await sb.auth.signOut(); },
     async loadAll() {
-      const [agencies, profiles, customers, transactions, closings, receipts] = await Promise.all([fetchAll('agencies', 'name'), fetchAll('profiles', 'created_at'), fetchAll('customers', 'created_at'), fetchAll('transactions', 'occurred_at'), fetchAll('day_closings', 'day'), fetchAll('cash_receipts', 'created_at')]);
-      return { agencies, profiles, customers, transactions, closings, receipts };
+      const [agencies, profiles, customers, transactions, closings, receipts, cash_closings] = await Promise.all([fetchAll('agencies', 'name'), fetchAll('profiles', 'created_at'), fetchAll('customers', 'created_at'), fetchAll('transactions', 'occurred_at'), fetchAll('day_closings', 'day'), fetchAll('cash_receipts', 'created_at'), fetchAll('cash_closings', 'created_at')]);
+      return { agencies, profiles, customers, transactions, closings, receipts, cash_closings };
     },
     async photoUrl(c) { if (!c?.photo) return null; if (c.photo.startsWith('data:')) return c.photo; const { data } = await sb.storage.from('shop-photos').createSignedUrl(c.photo, 3600); return data?.signedUrl || null; },
     async addCustomer(c) {
@@ -487,6 +512,7 @@ export async function SupabaseBackend() {
     async codeCustomer(id, approve, code) { const { error } = await sb.rpc('code_customer', { p_id: id, p_approve: !!approve, p_code: code || null }); fail(error); },
     async receive({ closing_id, rep_id, cash, wallet, note }) { const { data, error } = await sb.from('cash_receipts').insert({ closing_id: closing_id || null, rep_id, cash: Number(cash) || 0, wallet: Number(wallet) || 0, note: note || null }).select().single(); fail(error); return data; },
     async deleteCustomer(id) { const { error } = await sb.rpc('delete_customer', { p_id: id }); fail(error); },
+    async closeCash({ day, agency_id, note, sheet }) { const { data, error } = await sb.rpc('close_cash', { p_day: day, p_agency: agency_id, p_note: note || null, p_collections: sheet?.col || 0, p_rows: sheet?.rows || [] }); fail(error); return data; },
     async closeDay({ note } = {}) { const { data, error } = await sb.from('day_closings').insert({ note: note || null }).select().single(); fail(error); return data; },
     async addTransaction(t) {
       const row = { customer_id: t.customer_id, rep_id: t.rep_id, kind: t.kind, amount: t.amount, note: t.note || null, corrects_id: t.corrects_id || null, invoice_no: t.invoice_no || null };

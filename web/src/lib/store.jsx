@@ -13,7 +13,7 @@ export function AppProvider({ children }) {
   const [api, setApi] = useState(null);
   const [boot, setBoot] = useState({ ready: false, error: '' });
   const [me, setMe] = useState(null);
-  const [raw, setData] = useState({ agencies: [], profiles: [], customers: [], transactions: [], closings: [], receipts: [] });
+  const [raw, setData] = useState({ agencies: [], profiles: [], customers: [], transactions: [], closings: [], receipts: [], cash_closings: [] });
   const [agency, setAgencyState] = useState(() => { try { return sessionStorage.getItem('alsultan-agency') || 'all'; } catch { return 'all'; } });
   const setAgency = (a) => { setAgencyState(a); try { sessionStorage.setItem('alsultan-agency', a); } catch { /* storage blocked */ } };
   const [live, setLive] = useState('SUBSCRIBED');
@@ -35,7 +35,7 @@ export function AppProvider({ children }) {
     if (activeAgency === 'all') return { ...raw, closings, customers: raw.customers.filter(live) };
     const profiles = raw.profiles.filter((p) => p.role === 'admin' || p.agency_id === activeAgency);
     const repIds = new Set(profiles.filter((p) => p.role === 'rep').map((p) => p.id));
-    return { ...raw, profiles, customers: raw.customers.filter((c) => live(c) && repIds.has(c.rep_id)), transactions: raw.transactions.filter((t) => repIds.has(t.rep_id)), closings: closings.filter((x) => repIds.has(x.rep_id)), receipts: (raw.receipts || []).filter((x) => repIds.has(x.rep_id)) };
+    return { ...raw, profiles, customers: raw.customers.filter((c) => live(c) && repIds.has(c.rep_id)), transactions: raw.transactions.filter((t) => repIds.has(t.rep_id)), closings: closings.filter((x) => repIds.has(x.rep_id)), receipts: (raw.receipts || []).filter((x) => repIds.has(x.rep_id)), cash_closings: (raw.cash_closings || []).filter((x) => x.agency_id === activeAgency) };
   }, [raw, activeAgency]);
   const agencyName = useCallback((id) => agencies.find((a) => a.id === id)?.name || '', [agencies]);
   const meRef = useRef(null); meRef.current = me;
@@ -49,7 +49,7 @@ export function AppProvider({ children }) {
     const d0 = await a.loadAll();
     // a deleted trader disappears with his transactions (they stay in the database archive)
     const gone = new Set(d0.customers.filter((c) => c.status === 'deleted').map((c) => c.id));
-    const d = { ...d0, receipts: d0.receipts || [], customers: d0.customers.filter((c) => !gone.has(c.id)), transactions: d0.transactions.filter((t) => !gone.has(t.customer_id)) };
+    const d = { ...d0, receipts: d0.receipts || [], cash_closings: d0.cash_closings || [], customers: d0.customers.filter((c) => !gone.has(c.id)), transactions: d0.transactions.filter((t) => !gone.has(t.customer_id)) };
     setData(d);
     const fresh = d.profiles.find((p) => p.id === meRef.current?.id);
     if (fresh) setMe(fresh);
@@ -110,6 +110,16 @@ export function AppProvider({ children }) {
     const busy = new Set(raw.transactions.filter((t) => (t.kind === 'invoice' || t.kind === 'collection') && dayKey(t.created_at) === today).map((t) => t.rep_id));
     return raw.profiles.filter((p) => p.role === 'rep' && p.active && !busy.has(p.id));
   }, [raw, stats]);
+  // Cash office reports sent to the owners (today and yesterday show in the bell)
+  const cashReports = useMemo(() => { if (!isOwner(me)) return []; const y = new Date(); y.setDate(y.getDate() - 1); const from = dayKey(y); return (raw.cash_closings || []).filter((x) => x.day >= from).sort((a, b) => new Date(b.created_at) - new Date(a.created_at)); }, [raw, me]);
+  useEffect(() => {
+    if (!isOwner(me) || permission() !== 'granted') return;
+    const fresh = cashReports.filter((x) => !notified.current.has('cash-' + x.id));
+    if (!fresh.length) return;
+    fresh.forEach((x) => notified.current.add('cash-' + x.id));
+    try { localStorage.setItem(NKEY, JSON.stringify([...notified.current])); } catch { /* storage blocked */ }
+    fresh.forEach((x) => notify(`تقفيل الخزنة · ${raw.agencies.find((a) => a.id === x.agency_id)?.name || ''}`, `استلم ${money(Number(x.cash) + Number(x.wallet))} ج.م (نقدي ${money(x.cash)} · فودافون ${money(x.wallet)})${Number(x.custody) > 0.009 ? ` · عهدة ${money(x.custody)}` : ''}`, 'cash-' + x.id, '#cash=' + x.agency_id + ':' + x.day));
+  }, [cashReports, me]);
   // Reps whose open day started before today (didn't close yesterday). Not blocked, just reported.
   const unclosedReps = useMemo(() => raw.profiles.filter((p) => p.role === 'rep' && p.active).map((r) => ({ r, day: unclosedDay(raw.closings, raw.transactions, r.id) })).filter((x) => x.day), [raw]);
   useEffect(() => {
@@ -165,6 +175,9 @@ export function AppProvider({ children }) {
       if (!r || me.role !== 'admin') return;
       if (r.agency_id) setAgency(r.agency_id);
       setStack([{ name: 'reps' }]); setView({ name: 'rep', id: r.id }); window.scrollTo({ top: 0 });
+    } else if (/^#cash=/.test(t)) {
+      const [ag, day] = t.slice(6).split(':'); if (me.role !== 'admin') return;
+      if (ag) setAgency(ag); setStack([]); setView({ name: 'cash', day }); window.scrollTo({ top: 0 });
     } else if (t === '#report') { setStack([]); setView({ name: 'report' }); window.scrollTo({ top: 0 });
     } else if (t === '#overdue') { setStack([]); setView({ name: 'overdue' }); window.scrollTo({ top: 0 }); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -175,10 +188,10 @@ export function AppProvider({ children }) {
   const nav = (name) => { setView({ name }); setStack([]); window.scrollTo({ top: 0 }); };
 
   const signIn = async (u, p) => { const m = await api.signIn(u, p); setMe(m); setView({ name: 'home' }); setStack([]); await reload(); };
-  const signOut = async () => { await api.signOut(); setMe(null); setData({ agencies: [], profiles: [], customers: [], transactions: [], closings: [], receipts: [] }); setView({ name: 'home' }); setStack([]); };
+  const signOut = async () => { await api.signOut(); setMe(null); setData({ agencies: [], profiles: [], customers: [], transactions: [], closings: [], receipts: [], cash_closings: [] }); setView({ name: 'home' }); setStack([]); };
 
   const can = useCallback((k) => hasPerm(me, k), [me]);
   const myDay = me?.role === 'rep' ? openDay(raw.closings, raw.transactions, me.id) : null;
-  const value = { api, boot, me, owner, can, myDay, overLimit, idleReps, unclosedReps, data, raw, agencies, agency: activeAgency, setAgency, agencyName, stats, reps, overdue, live, view, stack, go, back, nav, signIn, signOut, reload, nameOf, summaryOf, toast };
+  const value = { api, boot, me, owner, can, myDay, overLimit, idleReps, unclosedReps, cashReports, data, raw, agencies, agency: activeAgency, setAgency, agencyName, stats, reps, overdue, live, view, stack, go, back, nav, signIn, signOut, reload, nameOf, summaryOf, toast };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

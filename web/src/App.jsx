@@ -11,7 +11,7 @@ export default function App() {
   if (!me.active) return <InactivePage />;
   let page;
   if (view.name === 'customer') page = <CustomerPage id={view.id} />;
-  else if (me.role === 'admin') page = ({ rep: <RepDetail id={view.id} />, reps: <RepsPage />, customers: <CustomersPage />, overdue: <OverduePage />, approvals: <ApprovalsPage />, accounts: <AccountsPage />, report: <ReportPage />, cash: <CashPage />, settings: <SettingsPage /> })[view.name] || (cashierOnly(me) ? <CashPage /> : <AdminHome />);
+  else if (me.role === 'admin') page = ({ rep: <RepDetail id={view.id} />, reps: <RepsPage />, customers: <CustomersPage />, overdue: <OverduePage />, approvals: <ApprovalsPage />, accounts: <AccountsPage />, report: <ReportPage />, cash: <CashPage key={view.day || ''} />, settings: <SettingsPage /> })[view.name] || (cashierOnly(me) ? <CashPage /> : <AdminHome />);
   else page = view.name === 'overdue' ? <OverduePage /> : <RepHome />;
   return <Layout><Fragment key={view.name + (view.id || '')}>{page}</Fragment></Layout>;
 }
