@@ -739,61 +739,73 @@ function ReceiveForm({ rep, closing, max, onDone }) {
   </form>;
 }
 
-function CashDay() {
-  const { data, reps, view, agency, agencyName, api, toast, can } = useApp();
-  const todayK = dayKey();
-  const [day, setDay] = useState(view.day || todayK);
-  const [note, setNote] = useState('');
-  const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
-  const closed = (data.cash_closings || []).find((x) => x.day === day);
-  const sh = closed ? { rows: closed.rows || [], col: Number(closed.collections), cash: Number(closed.cash), wallet: Number(closed.wallet), got: Number(closed.cash) + Number(closed.wallet), custody: Number(closed.custody) }
-    : cashSheet({ reps, closings: data.closings, receipts: data.receipts, transactions: data.transactions, day });
-  const waitN = pendingReceipt(data.closings, data.receipts).filter((x) => x.day <= day && reps.some((r) => r.id === x.rep_id)).length;
-  const shift = (n) => { const d = new Date(day + 'T12:00:00'); d.setDate(d.getDate() + n); const k = dayKey(d); setDay(k > todayK ? todayK : k); };
-  const ag = agencyName(agency);
-  const dLabel = new Intl.DateTimeFormat('ar-EG-u-nu-latn', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(day + 'T12:00:00'));
-  const text = [`تقفيل الخزنة · ${ag} · ${dLabel}`, `تحصيل المناديب: ${money(sh.col)}`, `استلام نقدي: ${money(sh.cash)}`, `فودافون كاش: ${money(sh.wallet)}`, `إجمالي المستلم: ${money(sh.got)}`, `عهدة عند المناديب: ${money(sh.custody)}`, '',
-    ...sh.rows.map((x) => `${x.name}: تحصيل ${money(x.col)} · استلم ${money(x.got)}${x.custody > 0.009 ? ` · عهدة ${money(x.custody)}` : ''}`), closed?.note ? '\n' + closed.note : ''].join('\n').trim();
-  const close = async () => { setBusy(true); setErr(''); try { await api.closeCash({ day, agency_id: agency, note, sheet: sh }); toast('اتقفلت الخزنة واتبعت التقرير لسيد ومحمد'); setNote(''); } catch (e) { setErr(e.message); } finally { setBusy(false); } };
-  return <Card>
-    <CardHeader className="flex-row flex-wrap items-center justify-between gap-3"><div><CardTitle>يومية الخزنة</CardTitle><CardDescription>{ag ? `${ag} · ` : ''}{dLabel}</CardDescription></div>
-      <div className="grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 sm:w-auto print:hidden">
-        <Button variant="outline" size="icon" aria-label="اليوم اللي فات" onClick={() => shift(-1)}><ChevronRight /></Button>
-        <div className="min-w-0 overflow-hidden rounded-md"><Input type="date" value={day} max={todayK} onChange={(e) => setDay(e.target.value || todayK)} aria-label="اختار اليوم" className="block w-full min-w-0 appearance-none sm:w-44" /></div>
-        <Button variant="outline" size="icon" aria-label="اليوم اللي بعده" disabled={day === todayK} onClick={() => shift(1)}><ChevronLeft /></Button>
-      </div></CardHeader>
-    <div className="grid grid-cols-2 border-t sm:grid-cols-5 [&>div]:px-4 [&>div]:py-3 sm:[&>div]:px-5 [&>div:nth-child(even)]:border-s sm:[&>div:not(:first-child)]:border-s [&>div:nth-child(n+3)]:max-sm:border-t">
-      <div><div className="text-xs text-muted-foreground">تحصيل المناديب</div><div className="tnum mt-1 text-lg font-bold">{money(sh.col)}</div></div>
+const shiftTime = (x) => new Intl.DateTimeFormat('ar-EG-u-nu-latn', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(x));
+function CashSheetView({ sh }) {
+  const n = (v) => (Math.abs(v) > 0.009 ? money(v) : '—');
+  return <>
+    <div className="grid grid-cols-2 border-t sm:grid-cols-3 lg:grid-cols-6 [&>div]:border-b [&>div]:px-4 [&>div]:py-3 sm:[&>div]:px-5 [&>div:nth-child(even)]:max-sm:border-s sm:[&>div]:border-s">
+      <div><div className="text-xs text-muted-foreground">تحصيل التقفيلات</div><div className="tnum mt-1 text-lg font-bold">{money(sh.col)}</div></div>
+      <div><div className="text-xs text-muted-foreground">عهدة قديمة</div><div className="tnum mt-1 text-lg font-bold">{money(sh.before)}</div></div>
       <div><div className="text-xs text-muted-foreground">نقدي</div><div className="tnum mt-1 text-lg font-bold">{money(sh.cash)}</div></div>
       <div><div className="text-xs text-muted-foreground">فودافون كاش</div><div className="tnum mt-1 text-lg font-bold">{money(sh.wallet)}</div></div>
       <div><div className="text-xs text-muted-foreground">إجمالي المستلم</div><div className="tnum mt-1 text-lg font-bold text-success">{money(sh.got)}</div></div>
-      <div className="max-sm:col-span-2"><div className="text-xs text-muted-foreground">عهدة عند المناديب</div><div className={cn('tnum mt-1 text-lg font-bold', sh.custody > 0.009 && 'text-danger')}>{money(sh.custody)}</div></div>
+      <div><div className="text-xs text-muted-foreground">عهدة باقية</div><div className={cn('tnum mt-1 text-lg font-bold', sh.custody > 0.009 && 'text-danger')}>{money(sh.custody)}</div></div>
     </div>
     {sh.rows.length ? <>
-      <ul className="divide-y border-t md:hidden">{sh.rows.map((x) => <li key={x.rep_id} className="px-4 py-3">
+      <ul className="divide-y md:hidden">{sh.rows.map((x) => <li key={x.rep_id} className="px-4 py-3">
         <div className="flex items-baseline justify-between gap-2"><span className="font-medium">{x.name}</span><span className="tnum font-semibold text-success">{money(x.got)}</span></div>
-        <div className="mt-0.5 text-xs text-muted-foreground">تحصيل {money(x.col)} · نقدي {money(x.cash)} · فودافون {money(x.wallet)}{x.custody > 0.009 && <span className="font-medium text-danger"> · عهدة {money(x.custody)}</span>}</div>
+        <div className="mt-0.5 text-xs text-muted-foreground">تقفيلات {money(x.col)}{x.before > 0.009 && ` + عهدة قديمة ${money(x.before)}`} · نقدي {money(x.cash)} · فودافون {money(x.wallet)}{x.custody > 0.009 && <span className="font-medium text-danger"> · باقي عهدة {money(x.custody)}</span>}</div>
       </li>)}</ul>
-      <div className="border-t max-md:hidden"><Table><THead><TR><TH>المندوب</TH><TH className="text-end">تحصيل المندوب</TH><TH className="text-end">نقدي</TH><TH className="text-end">فودافون كاش</TH><TH className="text-end">إجمالي المستلم</TH><TH className="text-end">عهدة</TH></TR></THead>
-        <TBody>{sh.rows.map((x) => <TR key={x.rep_id}><TD className="font-medium">{x.name}</TD><TD className="tnum text-end">{money(x.col)}</TD><TD className="tnum text-end">{money(x.cash)}</TD><TD className="tnum text-end">{money(x.wallet)}</TD><TD className="tnum text-end font-semibold">{money(x.got)}</TD><TD className={cn('tnum text-end', x.custody > 0.009 && 'font-semibold text-danger')}>{x.custody > 0.009 ? money(x.custody) : '—'}</TD></TR>)}</TBody>
-        <tfoot><TR className="border-t-2 bg-muted/50 font-bold hover:bg-muted/50"><TD>الإجمالي</TD><TD className="tnum text-end">{money(sh.col)}</TD><TD className="tnum text-end">{money(sh.cash)}</TD><TD className="tnum text-end">{money(sh.wallet)}</TD><TD className="tnum text-end text-success">{money(sh.got)}</TD><TD className="tnum text-end text-danger">{sh.custody > 0.009 ? money(sh.custody) : '—'}</TD></TR></tfoot></Table></div>
-    </> : <div className="border-t"><Empty icon={Archive} title="مفيش حركة في اليوم ده" /></div>}
-    <div className="grid gap-2 border-t p-4 sm:px-6 print:hidden">
-      {closed ? <div className="flex flex-wrap items-center gap-2">
-        <Badge variant="success" dot>اتقفلت {new Intl.DateTimeFormat('ar-EG-u-nu-latn', { hour: 'numeric', minute: '2-digit' }).format(new Date(closed.created_at))} · اتبعتت لسيد ومحمد</Badge>
-        {closed.note && <span className="text-sm text-muted-foreground">{closed.note}</span>}
-        <div className="ms-auto flex flex-wrap gap-2 max-sm:w-full [&>*]:max-sm:flex-1">
-          <Button variant="outline" onClick={() => window.print()}><FileText />طباعة</Button>
-          <Button variant="success" onClick={() => window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank', 'noopener')}><Phone />واتساب</Button>
-        </div>
-      </div> : can('cash') ? <>
-        {waitN > 0 && <div className="text-sm font-medium text-warning">لسه فيه {waitN} تقفيل مستني الاستلام</div>}
+      <div className="max-md:hidden"><Table><THead><TR><TH>المندوب</TH><TH className="text-end">تحصيل التقفيلات</TH><TH className="text-end">عهدة قديمة</TH><TH className="text-end">نقدي</TH><TH className="text-end">فودافون كاش</TH><TH className="text-end">إجمالي المستلم</TH><TH className="text-end">عهدة باقية</TH></TR></THead>
+        <TBody>{sh.rows.map((x) => <TR key={x.rep_id}><TD className="font-medium">{x.name}</TD><TD className="tnum text-end">{n(x.col)}</TD><TD className="tnum text-end">{n(x.before)}</TD><TD className="tnum text-end">{n(x.cash)}</TD><TD className="tnum text-end">{n(x.wallet)}</TD><TD className="tnum text-end font-semibold">{n(x.got)}</TD><TD className={cn('tnum text-end', x.custody > 0.009 && 'font-semibold text-danger')}>{n(x.custody)}</TD></TR>)}</TBody>
+        <tfoot><TR className="border-t-2 bg-muted/50 font-bold hover:bg-muted/50"><TD>الإجمالي</TD><TD className="tnum text-end">{money(sh.col)}</TD><TD className="tnum text-end">{money(sh.before)}</TD><TD className="tnum text-end">{money(sh.cash)}</TD><TD className="tnum text-end">{money(sh.wallet)}</TD><TD className="tnum text-end text-success">{money(sh.got)}</TD><TD className="tnum text-end text-danger">{n(sh.custody)}</TD></TR></tfoot></Table></div>
+    </> : <Empty icon={Archive} title="مفيش استلامات لسه" />}
+  </>;
+}
+const closingSheet = (x) => ({ rows: x.rows || [], col: Number(x.collections), before: Number(x.before) || 0, cash: Number(x.cash), wallet: Number(x.wallet), got: Number(x.cash) + Number(x.wallet), custody: Number(x.custody) });
+
+function CashDay() {
+  const { data, reps, view, agency, agencyName, api, toast, can } = useApp();
+  const [note, setNote] = useState('');
+  const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
+  const [openId, setOpenId] = useState(view.closing || null);
+  const ag = agencyName(agency);
+  const hist = (data.cash_closings || []).slice().sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+  const last = hist[0];
+  const sh = cashSheet({ reps, closings: data.closings, receipts: data.receipts, from: last ? new Date(last.created_at).getTime() : 0 });
+  const text = (x, s) => [`تقفيل الخزنة · ${ag} · ${shiftTime(x.created_at)}`, `تحصيل التقفيلات: ${money(s.col)}`, s.before > 0.009 ? `عهدة قديمة: ${money(s.before)}` : '', `نقدي: ${money(s.cash)}`, `فودافون كاش: ${money(s.wallet)}`, `إجمالي المستلم: ${money(s.got)}`, `عهدة باقية: ${money(s.custody)}`, '',
+    ...s.rows.map((r) => `${r.name}: استلم ${money(r.got)}${r.custody > 0.009 ? ` · باقي عهدة ${money(r.custody)}` : ''}`), x.note ? '\n' + x.note : ''].filter((l) => l !== '' || true).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  const close = async () => { setBusy(true); setErr(''); try { const x = await api.closeCash({ agency_id: agency, note, sheet: sh }); toast('اتقفلت الخزنة واتبعت التقرير لسيد ومحمد'); setNote(''); setOpenId(x?.id || null); } catch (e) { setErr(e.message); } finally { setBusy(false); } };
+  return <>
+    <Card>
+      <CardHeader><div><CardTitle>وردية الخزنة</CardTitle><CardDescription>{ag ? `${ag} · ` : ''}{last ? `من آخر تقفيل ${shiftTime(last.created_at)}` : 'من البداية'}</CardDescription></div></CardHeader>
+      <CashSheetView sh={sh} />
+      {can('cash') && <div className="grid gap-2 border-t p-4 sm:px-6 print:hidden">
         <div className="flex flex-wrap gap-2"><Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="ملاحظة" className="flex-[1_1_200px]" />
-          <Button variant="danger" className="max-sm:w-full" disabled={busy} onClick={close}><Lock />تقفيل الخزنة وإرسال التقرير</Button></div>
+          <Button variant="danger" className="max-sm:w-full" disabled={busy || !sh.n} onClick={close}><Lock />تقفيل الخزنة وإرسال التقرير</Button></div>
         <FormError>{err}</FormError>
-      </> : <Badge variant="warning">الخزنة لسه مقفلتش اليوم ده</Badge>}
-    </div>
-  </Card>;
+      </div>}
+    </Card>
+    {hist.length > 0 && <Card>
+      <CardHeader><CardTitle>تقفيلات الخزنة</CardTitle></CardHeader>
+      <div className="divide-y border-t">{hist.slice(0, 20).map((x) => { const s = closingSheet(x); const on = openId === x.id; return <div key={x.id}>
+        <button onClick={() => setOpenId(on ? null : x.id)} className={cn('flex w-full flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-start hover:bg-muted/50 sm:px-6', on && 'bg-muted/50')}>
+          <span className="flex-[1_1_160px] font-medium">{shiftTime(x.created_at)}</span>
+          <span className="text-sm text-muted-foreground">استلم <span className="tnum font-semibold text-foreground">{money(s.got)}</span></span>
+          {s.custody > 0.009 && <span className="text-sm font-medium text-danger">عهدة {money(s.custody)}</span>}
+          <ChevronLeft className={cn('size-4 text-muted-foreground transition-transform', on && '-rotate-90')} />
+        </button>
+        {on && <div className="print:break-inside-avoid">
+          <CashSheetView sh={s} />
+          <div className="flex flex-wrap items-center gap-2 px-4 py-3 sm:px-6 print:hidden">
+            <span className="flex-1 text-sm text-muted-foreground">{x.note}</span>
+            <Button variant="outline" onClick={() => window.print()}><FileText />طباعة</Button>
+            <Button variant="success" onClick={() => window.open('https://wa.me/?text=' + encodeURIComponent(text(x, s)), '_blank', 'noopener')}><Phone />واتساب</Button>
+          </div>
+        </div>}
+      </div>; })}</div>
+    </Card>}
+  </>;
 }
 
 export function CashPage() {
@@ -807,10 +819,9 @@ export function CashPage() {
   const dt = (x) => new Intl.DateTimeFormat('ar-EG-u-nu-latn', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(x));
   const sumOf = (xs, k) => xs.reduce((a, x) => a + Number(x[k]), 0);
   return <>
-    <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,200px),1fr))] gap-4">
+    <div className="grid grid-cols-2 gap-3 md:gap-4">
       <StatCard label="مستني الاستلام" value={waiting.length} sub={waiting.length ? `${money(sumOf(waiting, 'collections'))} ج.م` : 'مفيش'} icon={Clock} tone={waiting.length ? 'warning' : undefined} />
       <StatCard label="عهدة عند المناديب" value={money(custody.reduce((a, x) => a + x.amt, 0))} sub={custody.length ? custody.map((x) => x.r.full_name).join('، ') : 'مفيش'} icon={Wallet} tone={custody.length ? 'danger' : undefined} />
-      <StatCard label="استلام النهارده" value={money(sumOf(todayRc, 'cash') + sumOf(todayRc, 'wallet'))} sub={`نقدي ${money(sumOf(todayRc, 'cash'))} · فودافون ${money(sumOf(todayRc, 'wallet'))}`} icon={Archive} tone="success" />
     </div>
     <CashDay />
     <Card>

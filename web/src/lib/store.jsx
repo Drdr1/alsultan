@@ -118,7 +118,7 @@ export function AppProvider({ children }) {
     if (!fresh.length) return;
     fresh.forEach((x) => notified.current.add('cash-' + x.id));
     try { localStorage.setItem(NKEY, JSON.stringify([...notified.current])); } catch { /* storage blocked */ }
-    fresh.forEach((x) => notify(`تقفيل الخزنة · ${raw.agencies.find((a) => a.id === x.agency_id)?.name || ''}`, `استلم ${money(Number(x.cash) + Number(x.wallet))} ج.م (نقدي ${money(x.cash)} · فودافون ${money(x.wallet)})${Number(x.custody) > 0.009 ? ` · عهدة ${money(x.custody)}` : ''}`, 'cash-' + x.id, '#cash=' + x.agency_id + ':' + x.day));
+    fresh.forEach((x) => notify(`تقفيل الخزنة · ${raw.agencies.find((a) => a.id === x.agency_id)?.name || ''}`, `استلم ${money(Number(x.cash) + Number(x.wallet))} ج.م (نقدي ${money(x.cash)} · فودافون ${money(x.wallet)})${Number(x.custody) > 0.009 ? ` · عهدة ${money(x.custody)}` : ''}`, 'cash-' + x.id, '#cash=' + x.agency_id + ':' + x.id));
   }, [cashReports, me]);
   // Reps whose open day started before today (didn't close yesterday). Not blocked, just reported.
   const unclosedReps = useMemo(() => raw.profiles.filter((p) => p.role === 'rep' && p.active).map((r) => ({ r, day: unclosedDay(raw.closings, raw.transactions, r.id) })).filter((x) => x.day), [raw]);
@@ -177,7 +177,7 @@ export function AppProvider({ children }) {
       setStack([{ name: 'reps' }]); setView({ name: 'rep', id: r.id }); window.scrollTo({ top: 0 });
     } else if (/^#cash=/.test(t)) {
       const [ag, day] = t.slice(6).split(':'); if (me.role !== 'admin') return;
-      if (ag) setAgency(ag); setStack([]); setView({ name: 'cash', day }); window.scrollTo({ top: 0 });
+      if (ag) setAgency(ag); setStack([]); setView({ name: 'cash', closing: day }); window.scrollTo({ top: 0 });
     } else if (t === '#report') { setStack([]); setView({ name: 'report' }); window.scrollTo({ top: 0 });
     } else if (t === '#overdue') { setStack([]); setView({ name: 'overdue' }); window.scrollTo({ top: 0 }); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
