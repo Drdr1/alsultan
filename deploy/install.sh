@@ -1,10 +1,10 @@
 #!/bin/bash
-# دفتر السلطان: تركيب النسخة الحقيقية على سيرفر Ubuntu بأمر واحد.
+# Al-Sultan: install the live system on an Ubuntu server with one command.
 #
 #   curl -fsSL https://raw.githubusercontent.com/Drdr1/alsultan/main/deploy/install.sh | sudo bash -s -- [domain]
 #
-# domain اختياري (مثلاً alsultan-app.com، ولازم يكون الـ DNS بتاعه شاور على IP السيرفر).
-# من غيره بيشتغل على <ip>.sslip.io بشهادة https مجانية.
+# domain is optional (its DNS must point at the server IP).
+# Without it the app runs on <ip>.sslip.io with a free https certificate.
 #
 # What it does: Docker + self-hosted Supabase (official compose) behind Caddy (https), the app served on the
 # same domain, schema applied, agencies + owner accounts created, nightly backups (DB + shop photos, 30 days),
@@ -23,21 +23,21 @@ AGENCIES=${AGENCIES:-"تايجر,مولفيكس"}
 
 log() { printf '\n\033[1;33m==> %s\033[0m\n' "$*"; }
 die() { printf '\n\033[1;31mERROR: %s\033[0m\n' "$*" >&2; exit 1; }
-[ "$(id -u)" = 0 ] || die "شغّله بـ sudo"
+[ "$(id -u)" = 0 ] || die "run it with sudo"
 
 # ---------- domain ----------
 DOMAIN=${1:-${DOMAIN:-}}
 if [ -z "$DOMAIN" ]; then
   IP=$(curl -fsS4 --max-time 10 https://api.ipify.org || curl -fsS4 --max-time 10 https://ifconfig.me || true)
-  [ -n "$IP" ] || die "مش عارف أجيب IP السيرفر، ابعت الدومين في الأمر"
+  [ -n "$IP" ] || die "could not detect the server IP, pass the domain in the command"
   DOMAIN="$(echo "$IP" | tr . -).sslip.io"
 fi
 case "$DOMAIN" in http://*) SITE="$DOMAIN"; CADDY_SITE="$DOMAIN" ;; *) DOMAIN=${DOMAIN#https://}; SITE="https://$DOMAIN"; CADDY_SITE="$DOMAIN" ;; esac
-log "الدومين: $SITE"
+log "Domain: $SITE"
 
 # ---------- packages, swap, firewall ----------
 if [ -z "${SKIP_DEPS:-}" ]; then
-  log "تجهيز السيرفر"
+  log "Preparing the server"
   export DEBIAN_FRONTEND=noninteractive
   apt-get update -qq
   apt-get install -y -qq git curl openssl jq ca-certificates ufw cron >/dev/null
@@ -53,7 +53,7 @@ mkdir -p "$BASE" "$BASE/backups" "$BASE/app"
 set_env() { if grep -q "^$1=" "$SB/.env"; then sed -i "s|^$1=.*|$1=$2|" "$SB/.env"; else echo "$1=$2" >> "$SB/.env"; fi; }
 get_env() { grep "^$1=" "$SB/.env" | head -n1 | cut -d= -f2-; }
 if [ ! -f "$SB/.env" ]; then
-  log "تركيب Supabase"
+  log "Installing Supabase"
   curl -fsSL https://raw.githubusercontent.com/supabase/supabase/master/docker/setup.sh -o /tmp/supabase-setup.sh
   (cd "$BASE" && sh /tmp/supabase-setup.sh -y -p supabase ${SKIP_DEPS:+--skip-deps})
   set_env DASHBOARD_PASSWORD "$(openssl rand -hex 16)"
@@ -100,7 +100,7 @@ CF="docker-compose.yml:docker-compose.caddy.yml:docker-compose.alsultan.yml"
 set_env COMPOSE_FILE "$CF"
 
 # ---------- the app ----------
-log "تنزيل البرنامج"
+log "Downloading the app"
 rm -rf /tmp/alsultan-app && git clone -q --depth 1 -b gh-pages "$REPO" /tmp/alsultan-app
 find "$BASE/app" -mindepth 1 -delete
 cp -a /tmp/alsultan-app/. "$BASE/app/" && rm -rf "$BASE/app/.git"
@@ -115,11 +115,11 @@ JS
 chmod -R a+rX "$BASE/app"
 
 # ---------- start ----------
-log "تشغيل الخدمات (أول مرة بتاخد كام دقيقة)"
+log "Starting services (a few minutes the first time)"
 (cd "$SB" && (docker compose pull -q --ignore-pull-failures || true) && docker compose up -d --wait)
 
 psql_db() { docker exec -i -e PGOPTIONS="-c client_min_messages=warning" supabase-db psql -v ON_ERROR_STOP=1 -q -U supabase_admin -d postgres "$@"; }
-log "قاعدة البيانات"
+log "Database"
 curl -fsSL "$RAW/supabase/schema.sql" -o /tmp/alsultan-schema.sql
 cp /tmp/alsultan-schema.sql $BASE/schema.sql
 psql_db < $BASE/schema.sql
@@ -146,7 +146,7 @@ for o in "${OW[@]}"; do
   pw=$(openssl rand -base64 9 | tr -d '/+=' | cut -c1-10)
   api --post-data "{\"email\":\"$u@alsultan.app\",\"password\":\"$pw\",\"email_confirm\":true,\"user_metadata\":{\"username\":\"$u\",\"full_name\":\"$n\"}}" http://api-gw:8000/auth/v1/admin/users >/dev/null
   psql_db -c "update public.profiles set role='admin', active=true, is_owner=true, title='مدير عام' where username='$u';"
-  echo "$u  $pw   ($n · مدير عام)" >> "$CRED"
+  echo "$u  $pw   (owner)" >> "$CRED"
 done
 
 # ---------- backups ----------
@@ -165,7 +165,7 @@ cat > /usr/local/bin/alsultan-restore <<'RS'
 # alsultan-restore /opt/alsultan/backups/db-YYYY-MM-DD_HHMM.dump
 # Puts the app's data back as it was in that backup (also works on a fresh server after install.sh).
 set -e; [ -f "$1" ] || { echo "usage: alsultan-restore <db-*.dump>"; exit 1; }
-read -rp "هيرجّع الداتا لنسخة $1 ويمسح اللي بعدها. اكتب yes للتأكيد: " ok; [ "$ok" = yes ] || exit 1
+read -rp "This restores the data to $1 and erases everything after it. Type yes to confirm: " ok; [ "$ok" = yes ] || exit 1
 PS="docker exec -i -e PGOPTIONS=-cclient_min_messages=warning supabase-db psql -q -U supabase_admin -d postgres"
 # accounts (only the missing ones get added; existing ones are kept)
 docker exec -i supabase-db pg_restore -U supabase_admin -d postgres --data-only -n auth -t users -t identities < "$1" 2>/dev/null || true
@@ -173,7 +173,7 @@ $PS -c "drop schema public cascade; create schema public;"
 docker exec -i supabase-db pg_restore -U supabase_admin -d postgres --no-owner -n public < "$1" 2>&1 | grep -v "already exists\|errors ignored\|Command was\|^$" || true
 $PS -v ON_ERROR_STOP=1 < /opt/alsultan/schema.sql
 $PS -v ON_ERROR_STOP=1 < /opt/alsultan/grants.sql
-echo "تم"
+echo "Done"
 RS
 cat > /usr/local/bin/alsultan-update <<UP
 #!/bin/bash
@@ -204,17 +204,17 @@ for f in "\$@"; do rclone copy "\$f" r2:$BUCKET/; done
 rclone delete --min-age 30d r2:$BUCKET/
 SH
 chmod 700 /opt/alsultan/offsite.sh
-/usr/local/bin/alsultan-backup && rclone ls r2:$BUCKET/ | tail -3 && echo "تمام: الباك أب بيتبعت لـ R2 كل ليلة"
+/usr/local/bin/alsultan-backup && rclone ls r2:$BUCKET/ | tail -3 && echo "OK: backups are copied to R2 every night"
 OS
 chmod +x /usr/local/bin/alsultan-backup /usr/local/bin/alsultan-restore /usr/local/bin/alsultan-update /usr/local/bin/alsultan-offsite-setup
 echo "0 3 * * * root /usr/local/bin/alsultan-backup >> /var/log/alsultan-backup.log 2>&1" > /etc/cron.d/alsultan-backup
 /usr/local/bin/alsultan-backup || true
 
-log "خلصنا"
-echo "اللينك:            $SITE"
-echo "اكونتات المديرين:  (محفوظة في $CRED)"
+log "Done"
+echo "Link:            $SITE"
+echo "Owner accounts:  (saved in $CRED)"
 cat "$CRED"
-echo "الباك أب:          كل يوم الساعة 3 الفجر في $BASE/backups"
-echo "تحديث البرنامج:    sudo alsultan-update"
+echo "Backups:         every day at 3 AM in $BASE/backups"
+echo "Update the app:  sudo alsultan-update"
 }
 main "$@" </dev/null
