@@ -445,15 +445,17 @@ function AuthShell({ children }) {
     <div className="flex items-center justify-center px-5 pb-12 pt-20 lg:py-12">
       <div className="grid w-full max-w-sm gap-7">{children}</div>
     </div>
-    <div className="relative hidden flex-col items-center justify-center gap-10 overflow-hidden border-s bg-sidebar p-10 pb-16 lg:flex">
-      <img src="./logo-banner.jpg" alt="شركة السلطان" className="w-full max-w-md rounded-xl shadow-card" />
-      <div className="grid w-full max-w-md gap-6">
-        <div><h2 className="text-3xl font-bold leading-tight tracking-tight">دفتر مديونيات المناديب</h2></div>
+    <div className="relative hidden flex-col items-center justify-center gap-10 overflow-hidden bg-[#0a0907] p-10 pb-16 text-[#f3e6c4] lg:flex">
+      <div aria-hidden className="pointer-events-none absolute inset-0 bg-[radial-gradient(60%_45%_at_50%_30%,rgba(212,168,74,0.18),transparent_70%)]" />
+      <div aria-hidden className="pointer-events-none absolute inset-x-10 top-0 h-px bg-gradient-to-r from-transparent via-[#d4a84a]/50 to-transparent" />
+      <img src="./logo-banner.jpg" alt="شركة السلطان" className="relative w-full max-w-lg [mask-image:linear-gradient(to_bottom,transparent,#000_22%,#000_78%,transparent),linear-gradient(to_right,transparent,#000_14%,#000_86%,transparent)] [mask-composite:intersect] [-webkit-mask-composite:source-in]" />
+      <div className="relative grid w-full max-w-md gap-6">
+        <h2 className="text-center text-3xl font-bold leading-tight tracking-tight text-[#e9c97a]">دفتر مديونيات المناديب</h2>
         <div className="grid grid-cols-2 gap-3">
-          {[[Zap, 'تحديث لحظي', 'بين المندوب والإدارة بدون إعادة تحميل', 'text-brand'], [ShieldCheck, 'حد ائتمان', 'إيقاف تلقائي للآجل عند التجاوز', 'text-success'], [Clock, `أجل ${TERM_DAYS} يوم`, 'تنبيه بالعملاء المتأخرين', 'text-danger'], [Archive, 'أرشيف دائم', 'كل حركة بتاريخها ومن سجّلها', 'text-warning']].map(([I, t, d, c]) => <div key={t} className="rounded-lg border bg-card p-4 shadow-card"><I className={cn('size-5', c)} /><div className="mt-3 text-sm font-semibold">{t}</div></div>)}
+          {[[Zap, 'تحديث لحظي'], [ShieldCheck, 'حد ائتمان'], [Clock, `أجل ${TERM_DAYS} يوم`], [Archive, 'أرشيف دائم']].map(([I, t]) => <div key={t} className="flex items-center gap-3 rounded-lg border border-[#d4a84a]/20 bg-white/[0.03] p-4"><I className="size-5 shrink-0 text-[#d4a84a]" /><div className="text-sm font-semibold">{t}</div></div>)}
         </div>
       </div>
-      <p className="absolute inset-x-0 bottom-6 text-center text-xs text-muted-foreground">© {new Date().getFullYear()} السلطان للتوزيع</p>
+      <p className="absolute inset-x-0 bottom-6 text-center text-xs text-[#f3e6c4]/50">© {new Date().getFullYear()} السلطان للتوزيع</p>
     </div>
   </div>;
 }
