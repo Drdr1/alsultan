@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Wallet, FileText, UserPlus, Store, AlertTriangle, Lock, TrendingDown, Users, Phone, MapPin, CalendarDays, PencilLine, Check, X, ClipboardCheck, Archive, ShieldCheck, Clock, Zap, BellRing, ChevronLeft, ChevronRight, Search, ArrowRight, Download } from './components/icons.jsx';
-import { money, fmtDate, fmtDT, monthKey, monthLabel, effect, signed, dueOf, dayKey, dayLabeler, missingFor, KIND, PERMS, TYPE, REP_TYPE, TERM_DAYS, DAY, parseAmount } from './lib/core.js';
+import { money, fmtDate, fmtDT, monthKey, monthLabel, effect, signed, dueOf, dayKey, dayLabeler, missingFor, custodyOf, pendingReceipt, receivedOf, KIND, PERMS, TYPE, REP_TYPE, TERM_DAYS, DAY, parseAmount } from './lib/core.js';
 import { useApp } from './lib/store.jsx';
 import { downloadXLSX } from './lib/export.js';
 import { statementSheets } from './lib/statement.js';
@@ -25,6 +25,7 @@ export function RepHome() {
   const sum = summaryOf(me);
   const today = useToday();
   const late = today.day && today.day < dayKey();
+  const custody = custodyOf(data.closings, data.receipts, me.id);
   const overdue = sum.customers.filter((c) => stats.get(c.id).overdue).length;
   return <>
     <Greeting name={me.full_name}>
@@ -38,7 +39,7 @@ export function RepHome() {
     {!today.count && today.last ? <div className="flex flex-wrap items-center gap-3 rounded-lg border bg-muted/40 p-4">
       <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-foreground text-background"><Lock className="size-4" /></span>
       <div className="min-w-0 flex-[1_1_240px] text-sm"><div className="font-semibold">آخر تقفيل {new Intl.DateTimeFormat('ar-EG-u-nu-latn', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(today.last.created_at))}</div>
-        <div className="mt-0.5 text-muted-foreground">التوريد <span className="tnum font-medium text-foreground">{money(today.last.remitted)}</span> ج.م</div></div>
+        <div className="mt-0.5 text-muted-foreground">تحصيل <span className="tnum font-medium text-foreground">{money(today.last.collections)}</span> ج.م · {(data.receipts || []).some((x) => x.closing_id === today.last.id) ? <span className="font-medium text-success">الخزنة استلمت {money(receivedOf(data.receipts, today.last.id))}</span> : <span className="font-medium text-warning">مستني الخزنة</span>}</div></div>
     </div> : <div className={cn('flex flex-wrap items-center gap-3 rounded-lg border p-4', late && 'border-warning/40 bg-warning-soft')}>
       <div className="min-w-0 flex-[1_1_260px]">
         {late && <div className="mb-2 text-sm font-semibold text-warning">يوم {fmtDate(today.day + 'T12:00:00')} لسه مفتوح</div>}
@@ -50,6 +51,7 @@ export function RepHome() {
       </div>
       <Button variant={late ? 'danger' : 'outline'} className="max-sm:w-full" disabled={!today.count} onClick={() => open({ type: 'close-day' })}><Lock />تقفيل اليوم</Button>
     </div>}
+    {custody > 0.009 && <div className="flex flex-wrap items-center gap-3 rounded-lg border border-danger/30 bg-danger-soft p-4 text-sm"><Wallet className="size-5 text-danger" /><span className="flex-1 font-medium">عهدة عندك لسه متسلمتش للخزنة</span><span className="tnum text-lg font-bold text-danger">{money(custody)} ج.م</span></div>}
     {sum.over && <div role="alert" className="flex items-start gap-3 rounded-lg border border-danger/30 bg-danger-soft p-4">
       <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-danger text-white"><Lock className="size-4" /></span>
       <div><div className="font-semibold text-danger">تم إيقاف البيع الآجل</div><p className="mt-0.5 text-sm text-foreground/80">عديت الحد بـ {money(sum.total - sum.limit)} ج.م. التحصيل متاح.</p></div>
@@ -273,7 +275,7 @@ export function AccountsPage() {
 export function RepDetail({ id }) {
   const { data, summaryOf, api, toast, back, agencies, agency, agencyName, can, stats } = useApp();
   const r = data.profiles.find((p) => p.id === id);
-  const kashf = () => downloadXLSX(`kashf-${r.username || r.id}-${dayKey()}`, statementSheets({ reps: [r], customers: data.customers, stats, agencyName, dayTx: data.transactions.filter((t) => t.rep_id === r.id && t.status === 'approved' && dayLabeler(data.closings, data.transactions, r.id)(t) === dayKey()), day: dayKey() }).slice(1));
+  const kashf = () => downloadXLSX(`kashf-${r.username || r.id}-${dayKey()}`, statementSheets({ reps: [r], customers: data.customers, stats, agencyName, dayTx: data.transactions.filter((t) => t.rep_id === r.id && t.status === 'approved' && dayLabeler(data.closings, data.transactions, r.id)(t) === dayKey()), day: dayKey(), custody: (x) => custodyOf(data.closings, data.receipts, x) }).slice(1));
   const [confirmStop, setConfirmStop] = useState(false);
   const { busy, error, submit } = useSubmit(async (fd) => {
     const patch = { rep_type: fd.get('rep_type'), agency_id: fd.get('agency_id') || null };
@@ -290,6 +292,7 @@ export function RepDetail({ id }) {
       <StatCard icon={AlertTriangle} label="عملاء متأخرين" value={s.overdue} tone={s.overdue ? 'danger' : 'default'} />
       <StatCard icon={ShieldCheck} label="حالة الحساب" value={s.over ? 'موقوف' : 'نشط'} sub={s.over ? 'تجاوز حد الائتمان' : 'داخل الحد'} tone={s.over ? 'danger' : 'success'} />
     </div>
+    {custodyOf(data.closings, data.receipts, r.id) > 0.009 && <div className="flex flex-wrap items-center gap-3 rounded-lg border border-danger/30 bg-danger-soft p-4 text-sm"><Wallet className="size-5 text-danger" /><span className="flex-1">عهدة عند المندوب لسه مسلمهاش للخزنة</span><span className="tnum text-lg font-bold text-danger">{money(custodyOf(data.closings, data.receipts, r.id))} ج.م</span></div>}
     <div className="grid gap-6 xl:grid-cols-5">
       <div className="xl:col-span-2"><CreditCard sum={s} title={`${r.full_name} · ${REP_TYPE[r.rep_type] || 'مندوب'}${agencyName(r.agency_id) ? ' · ' + agencyName(r.agency_id) : ''}`}>
         <form onSubmit={submit} className="mt-5 grid gap-2 border-t pt-4">
@@ -312,9 +315,11 @@ const txTitle = (t) => (t.kind === 'invoice' && t.invoice_no ? `فاتورة ر�
 const txSub = (t) => [t.kind === 'invoice' && `تستحق ${fmtDate(dueOf(t))}`, t.note && t.note !== 'رصيد افتتاحي' && t.note].filter(Boolean).join(' · ');
 
 export function CustomerPage({ id }) {
-  const { data, stats, me, nameOf, summaryOf, can } = useApp();
+  const { data, stats, me, nameOf, summaryOf, can, owner, api, toast, back } = useApp();
   const open = useDialogs();
   const [month, setMonth] = useState('all');
+  const [del, setDel] = useState(false);
+  const [delErr, setDelErr] = useState('');
   const c = data.customers.find((x) => x.id === id);
   const s = c && stats.get(id);
   const { rows, months, byMonth } = useMemo(() => {
@@ -366,6 +371,12 @@ export function CustomerPage({ id }) {
     </Card>
     {waiting && <div className="flex items-start gap-3 rounded-lg border border-brand/30 bg-brand-soft p-4 text-sm"><UserPlus className="mt-0.5 size-5 shrink-0 text-brand" /><div>العميل ده طلب تكويد جديد{Number(c.opening_amount) > 0 && <> برصيد افتتاحي <span className="tnum font-semibold">{money(c.opening_amount)}</span> ج.م</>}.</div></div>}
     {c.photo && <ShopPhoto c={c} className="h-48 w-full sm:w-80" />}
+    {!isRep && can('coding') && <div className="flex flex-wrap items-center gap-2 print:hidden">{del ? <div className="flex w-full flex-wrap items-center gap-2 rounded-lg border border-danger/30 bg-danger-soft p-3 text-sm">
+      <span className="flex-[1_1_220px] font-medium">{s.balance > 0.009 ? (owner ? `عليه ${money(s.balance)} ج.م وهيتشال من المديونية. متأكد؟` : `عليه ${money(s.balance)} ج.م، الحذف للمدير العام بس`) : `حذف ${c.name}؟`}</span>
+      {(s.balance <= 0.009 || owner) && <Button size="sm" variant="danger" onClick={async () => { try { await api.deleteCustomer(c.id); toast('تم حذف ' + c.name); back(); } catch (e) { setDelErr(e.message); } }}><X />حذف</Button>}
+      <Button size="sm" variant="outline" onClick={() => { setDel(false); setDelErr(''); }}>إلغاء</Button>
+      {delErr && <div className="w-full text-danger">{delErr}</div>}
+    </div> : <Button size="sm" variant="danger-outline" onClick={() => setDel(true)}><X />حذف التاجر</Button>}</div>}
     {s.openItems.length > 0 && <Card>
       <CardHeader><div><CardTitle>الفواتير المفتوحة</CardTitle></div></CardHeader>
       <ul className="divide-y border-t">{s.openItems.map(({ t, left, due }) => { const late = Date.now() > due + DAY; return <li key={t.id} className={cn('flex flex-wrap items-center gap-x-4 gap-y-1 px-5 py-3', late && 'bg-danger-soft/50')}>
@@ -471,7 +482,7 @@ export function LoginPage() {
     {api?.mode === 'demo' && <div className="rounded-lg border">
       <div className="flex items-center gap-2 border-b bg-muted/40 px-4 py-2.5 text-xs font-medium"><Zap className="size-3.5 text-warning" />نسخة تجريبية · دخول سريع (كلمة المرور 1234)</div>
       <div className="grid grid-cols-2 gap-2 p-3">
-        {[['sayed', 'سيد', 'مدير عام'], ['mohamed', 'محمد', 'مدير عام'], ['barqi', 'محمد البرقي', 'مدير فرع تايجر'], ['younis', 'محمد يونس', 'مشرف تجزئة'], ['aref', 'أحمد عارف', 'مشرف جملة'], ['mokhtar', 'محمد مختار', 'محاسب الفرع'], ['ezzat', 'محمد عزت', 'محاسب'], ['gomaa', 'محمود جمعة', 'محاسب'], ['ahmed', 'أحمد', 'مندوب تايجر · جملة'], ['karim', 'كريم', 'مندوب تايجر · قطاعي'], ['mahmoud', 'محمود', 'مندوب مولفيكس · قطاعي']].map(([u, n, l]) =>
+        {[['sayed', 'سيد', 'مدير عام'], ['mohamed', 'محمد', 'مدير عام'], ['barqi', 'محمد البرقي', 'مدير فرع تايجر'], ['younis', 'محمد يونس', 'مشرف تجزئة'], ['aref', 'أحمد عارف', 'مشرف جملة'], ['mokhtar', 'محمد مختار', 'محاسب الفرع'], ['ezzat', 'محمد عزت', 'محاسب'], ['gomaa', 'محمود جمعة', 'محاسب'], ['khazna', 'موظف الخزنة', 'الخزنة'], ['ahmed', 'أحمد', 'مندوب تايجر · جملة'], ['karim', 'كريم', 'مندوب تايجر · قطاعي'], ['mahmoud', 'محمود', 'مندوب مولفيكس · قطاعي']].map(([u, n, l]) =>
           <button key={u} data-u={u} onClick={() => signIn(u, '1234')} className="flex items-center gap-2.5 rounded-md border bg-card p-2.5 text-start shadow-card hover:border-foreground/30"><Avatar name={n.charAt(0)} size="sm" tone="brand" /><span className="min-w-0"><span className="block text-sm font-medium">{n}</span><span className="block truncate text-[0.75rem] text-muted-foreground">{l}</span></span></button>)}
       </div>
     </div>}
@@ -586,13 +597,18 @@ export function ReportPage() {
     const sum = (k) => td.filter((t) => t.kind === k).reduce((a, t) => a + Number(t.amount), 0);
     const cls = (data.closings || []).filter((x) => x.rep_id === r.id && x.day === day);
     const closing = cls.length ? { ...cls[cls.length - 1], remitted: cls.reduce((a, x) => a + Number(x.remitted), 0) } : null;
+    // cash office: what it got for that day's closings, plus leftovers it collected that day
+    const rcs = data.receipts || [];
+    const got = cls.reduce((a, x) => a + receivedOf(rcs, x.id), 0) + rcs.filter((x) => x.rep_id === r.id && !x.closing_id && dayKey(x.created_at) === day).reduce((a, x) => a + Number(x.cash) + Number(x.wallet), 0);
+    const waitCash = cls.some((x) => !rcs.some((y) => y.closing_id === x.id));
+    const asOf = (x) => new Date(x.created_at).getTime() < end;
+    const custody = custodyOf(data.closings.filter(asOf), rcs.filter(asOf), r.id);
     const limit = Number(r.credit_limit) || 0;
-    return { r, total, limit, over: total > limit, pct: limit ? total / limit : 0, inv: sum('invoice'), col: sum('collection'), ret: sum('return'), td, moves: td.filter((t) => t.kind === 'invoice' || t.kind === 'collection').length, closing };
+    return { r, total, limit, over: total > limit, pct: limit ? total / limit : 0, inv: sum('invoice'), col: sum('collection'), ret: sum('return'), td, moves: td.filter((t) => t.kind === 'invoice' || t.kind === 'collection').length, closing, got, waitCash, custody };
   }).sort((a, b) => b.pct - a.pct);
   const tot = (k) => rows.reduce((a, x) => a + (typeof k === 'function' ? k(x) : x[k]), 0);
-  const total = tot('total'), col = tot('col'), remitted = tot((x) => Number(x.closing?.remitted) || 0);
-  // shortfall only counts reps who already closed (the others haven't handed in yet)
-  const short = tot((x) => (x.closing ? Math.max(0, x.col - Number(x.closing.remitted)) : 0)), closedN = rows.filter((x) => x.closing).length;
+  const total = tot('total'), col = tot('col'), remitted = tot('got');
+  const short = tot('custody'), closedN = rows.filter((x) => x.closing).length, waitN = rows.filter((x) => x.waitCash).length;
   const stopped = rows.filter((x) => x.over);
   const idle = rows.filter((x) => !x.moves);
   const [tab, setTab] = useState('collection');
@@ -614,13 +630,15 @@ export function ReportPage() {
       const dt = (x) => (x ? new Date(x).toLocaleString('en-GB', { hour12: false }) : '');
       const st = { approved: 'معتمد', pending: 'معلق', rejected: 'مرفوض' };
       await downloadXLSX(`kashf-${agency}-${todayK}`, [
-        ...statementSheets({ reps: src.profiles.filter((p) => p.role === 'rep'), customers: src.customers, stats, agencyName: ag, dayTx, day }),
+        ...statementSheets({ reps: src.profiles.filter((p) => p.role === 'rep'), customers: src.customers, stats, agencyName: ag, dayTx, day, custody: (id) => custodyOf(src.closings, src.receipts, id) }),
         { name: 'كل العملاء', head: ['الكود', 'المحل', 'صاحب المحل', 'التليفون', 'العنوان', 'المندوب', 'التوكيل', 'النوع', 'الحالة', 'الرصيد', 'متأخر (يوم)', 'تاريخ التسجيل'],
           rows: src.customers.map((c) => { const x = stats.get(c.id) || {}; return [c.code || '', c.name, c.owner_name || '', c.phone || '', c.location || '', pn(c.rep_id), ag(c.agency_id), TYPE[c.debt_type] || '', st[c.status || 'approved'] || c.status, x.balance ?? '', x.overdue ? x.overdueDays : '', dt(c.created_at)]; }) },
         { name: 'كل الحركات', head: ['التاريخ', 'النوع', 'كود العميل', 'العميل', 'المندوب', 'رقم الفاتورة', 'المبلغ', 'أثره على الرصيد', 'الحالة', 'ملاحظة', 'سجّلها', 'وقت التسجيل', 'راجعها'],
           rows: [...src.transactions].sort((a, b) => new Date(a.occurred_at) - new Date(b.occurred_at)).map((t) => { const c = cu.get(t.customer_id) || {}; return [dt(t.occurred_at), KIND[t.kind] || t.kind, c.code || '', c.name || '', pn(t.rep_id), t.invoice_no || '', Number(t.amount), t.status === 'approved' ? effect(t) : 0, st[t.status] || t.status, t.note || '', pn(t.created_by), dt(t.created_at), pn(t.reviewed_by)]; }) },
-        { name: 'التقفيلات', head: ['المندوب', 'اليوم', 'وقت التقفيل', 'تحصيل', 'فواتير', 'مرتجعات', 'توريد'],
-          rows: [...(src.closings || [])].sort((a, b) => new Date(a.created_at) - new Date(b.created_at)).map((x) => [pn(x.rep_id), x.day, dt(x.created_at), Number(x.collections), Number(x.invoices), Number(x.returns), Number(x.remitted)]) },
+        { name: 'التقفيلات', head: ['المندوب', 'اليوم', 'وقت التقفيل', 'تحصيل', 'فواتير', 'مرتجعات', 'استلمت الخزنة', 'وقت الاستلام'],
+          rows: [...(src.closings || [])].sort((a, b) => new Date(a.created_at) - new Date(b.created_at)).map((x) => { const y = (src.receipts || []).find((q) => q.closing_id === x.id); return [pn(x.rep_id), x.day, dt(x.created_at), Number(x.collections), Number(x.invoices), Number(x.returns), y ? Number(y.cash) + Number(y.wallet) : 'مستني', y ? dt(y.created_at) : '']; }) },
+        { name: 'الخزنة', head: ['الوقت', 'المندوب', 'نقدي', 'فودافون كاش', 'البيان', 'ملاحظة', 'استلم'],
+          rows: [...(src.receipts || [])].sort((a, b) => new Date(a.created_at) - new Date(b.created_at)).map((x) => [dt(x.created_at), pn(x.rep_id), Number(x.cash), Number(x.wallet), x.closing_id ? 'تقفيل ' + ((src.closings || []).find((c) => c.id === x.closing_id)?.day || '') : 'استلام باقي', x.note || '', pn(x.created_by)]) },
       ]);
     } finally { setBacking(false); }
   };  return <>
@@ -642,23 +660,24 @@ export function ReportPage() {
     <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,200px),1fr))] gap-4">
       <StatCard label={isToday ? 'إجمالي المديونية' : 'المديونية آخر اليوم'} value={money(total)} sub={`${rows.length} مندوب`} icon={Wallet} />
       <StatCard label={isToday ? 'تحصيل النهارده' : 'تحصيل اليوم'} value={money(col)} sub={tot('ret') ? `مرتجعات ${money(tot('ret'))}` : undefined} icon={TrendingDown} tone="success" />
-      <StatCard label="توريدات اليوم" value={money(remitted)} sub={short > 0.009 ? `ناقص ${money(short)} عند اللي قفلوا` : `${closedN} من ${rows.length} قفلوا اليوم`} icon={Archive} tone={short > 0.009 ? 'warning' : undefined} />
+      <StatCard label="استلام الخزنة" value={money(remitted)} sub={[short > 0.009 && `عهدة عند المناديب ${money(short)}`, waitN && `${waitN} مستني الخزنة`].filter(Boolean).join(' · ') || `${closedN} من ${rows.length} قفلوا اليوم`} icon={Archive} tone={short > 0.009 ? 'warning' : undefined} />
       <StatCard label="موقوفين عن البضاعة" value={stopped.length} sub={stopped.length ? stopped.map((x) => x.r.full_name).join('، ') : 'كله تحت الحد'} icon={Lock} tone={stopped.length ? 'danger' : undefined} />
       <StatCard label={isToday ? 'مسجلوش حركة النهارده' : 'مسجلوش حركة اليوم ده'} value={idle.length} sub={idle.length ? idle.map((x) => x.r.full_name).join('، ') : 'كله اشتغل'} icon={Clock} tone={idle.length ? 'warning' : undefined} />
     </div>
     <Card>
       <CardHeader><CardTitle>المناديب</CardTitle></CardHeader>
-      <CardContent className="p-0">{rows.length ? <Table><THead><TR><TH>المندوب</TH><TH className="text-end">المديونية</TH><TH className="text-end">الحد</TH><TH className="text-end">فواتير</TH><TH className="text-end">تحصيل</TH><TH className="text-end">مرتجع</TH><TH className="text-end">توريد</TH><TH>الحالة</TH></TR></THead>
-        <TBody>{rows.map(({ r, total, limit, over, pct, inv, col, ret, moves, closing }) => <TR key={r.id} className="cursor-pointer hover:bg-muted/50" onClick={() => go({ name: 'rep', id: r.id })}>
+      <CardContent className="p-0">{rows.length ? <Table><THead><TR><TH>المندوب</TH><TH className="text-end">المديونية</TH><TH className="text-end">الحد</TH><TH className="text-end">فواتير</TH><TH className="text-end">تحصيل</TH><TH className="text-end">مرتجع</TH><TH className="text-end">الخزنة</TH><TH className="text-end">عهدة</TH><TH>الحالة</TH></TR></THead>
+        <TBody>{rows.map(({ r, total, limit, over, pct, inv, col, ret, moves, closing, got, waitCash, custody }) => <TR key={r.id} className="cursor-pointer hover:bg-muted/50" onClick={() => go({ name: 'rep', id: r.id })}>
           <TD><div className="font-medium">{r.full_name}</div><div className="text-xs text-muted-foreground">{REP_TYPE[r.rep_type] || ''}</div></TD>
           <TD className={cn('tnum text-end font-semibold', over && 'text-danger')}>{money(total)}</TD>
           <TD className="tnum text-end text-muted-foreground">{money(limit)}</TD>
           <TD className="tnum text-end">{inv ? money(inv) : '—'}</TD>
           <TD className="tnum text-end">{col ? money(col) : '—'}</TD>
           <TD className="tnum text-end">{ret ? money(ret) : '—'}</TD>
-          <TD className={cn('tnum text-end', closing && Number(closing.remitted) < col - 0.009 && 'font-semibold text-warning')}>{closing ? money(closing.remitted) : '—'}</TD>
+          <TD className="tnum text-end">{got ? money(got) : '—'}</TD>
+          <TD className={cn('tnum text-end', custody > 0.009 && 'font-semibold text-danger')}>{custody > 0.009 ? money(custody) : '—'}</TD>
           <TD><div className="flex flex-wrap gap-1">{over ? <Badge variant="danger" dot>موقوف عن البضاعة</Badge> : pct >= 0.9 ? <Badge variant="warning" dot>قرب من الحد</Badge> : <Badge variant="success" dot>متاح</Badge>}
-            {closing ? <Badge variant="outline">قفل {new Intl.DateTimeFormat('ar-EG-u-nu-latn', { hour: 'numeric', minute: '2-digit' }).format(new Date(closing.created_at))}</Badge> : <Badge variant="default">مقفلش</Badge>}
+            {closing && (waitCash ? <Badge variant="warning">مستني الخزنة</Badge> : <Badge variant="success">استلمت الخزنة</Badge>)}{closing ? <Badge variant="outline">قفل {new Intl.DateTimeFormat('ar-EG-u-nu-latn', { hour: 'numeric', minute: '2-digit' }).format(new Date(closing.created_at))}</Badge> : <Badge variant="default">مقفلش</Badge>}
             {!moves && <Badge variant="warning">مفيش حركة</Badge>}</div>
             {closing?.note && <div className="mt-1 text-xs text-muted-foreground">{closing.note}</div>}</TD>
         </TR>)}</TBody>
@@ -669,8 +688,9 @@ export function ReportPage() {
             <TD className="tnum text-end">{money(tot('inv'))}</TD>
             <TD className="tnum text-end text-success">{money(col)}</TD>
             <TD className="tnum text-end">{money(tot('ret'))}</TD>
-            <TD className={cn('tnum text-end', short > 0.009 && 'text-warning')}>{money(remitted)}</TD>
-            <TD className="text-xs font-normal text-muted-foreground">{closedN} من {rows.length} قفلوا{short > 0.009 ? ` · ناقص ${money(short)}` : ''}</TD>
+            <TD className="tnum text-end">{money(remitted)}</TD>
+            <TD className={cn('tnum text-end', short > 0.009 && 'text-danger')}>{short > 0.009 ? money(short) : '—'}</TD>
+            <TD className="text-xs font-normal text-muted-foreground">{closedN} من {rows.length} قفلوا{waitN ? ` · ${waitN} مستني الخزنة` : ''}</TD>
           </TR></tfoot></Table> : <Empty icon={Users} title="لا يوجد مناديب مفعّلين" />}</CardContent>
     </Card>
     <Card>
@@ -689,6 +709,85 @@ export function ReportPage() {
             {c.status === 'pending' ? <Badge variant="warning">بانتظار التكويد</Badge> : c.status === 'rejected' ? <Badge variant="outline">مرفوض</Badge> : <Badge variant="outline">كود {c.code}</Badge>}
           </button>)}</div> : <Empty icon={UserPlus} title="مفيش عملاء جدد" />)}
       </CardContent>
+    </Card>
+  </>;
+}
+
+/* ================= cash office ================= */
+function ReceiveForm({ rep, closing, max, onDone }) {
+  const { api, toast } = useApp();
+  const [cash, setCash] = useState(closing ? money(closing.collections) : '');
+  const [wallet, setWallet] = useState('');
+  const got = (parseAmount(cash) || 0) + (parseAmount(wallet) || 0);
+  const left = Math.round((max - got) * 100) / 100;
+  const { busy, error, submit } = useSubmit(async (fd) => {
+    const c = parseAmount(fd.get('cash') || '0'), w = parseAmount(fd.get('wallet') || '0');
+    if (!(c >= 0) || !(w >= 0)) throw new Error('اكتب المبلغ بالأرقام');
+    await api.receive({ closing_id: closing?.id, rep_id: rep.id, cash: c, wallet: w, note: fd.get('note') });
+    toast(`تم استلام ${money(c + w)} ج.م من ${rep.full_name}`); onDone?.();
+  });
+  return <form onSubmit={submit} className="grid gap-2">
+    <div className="grid grid-cols-2 gap-2 sm:grid-cols-[1fr_1fr_1.4fr_auto] sm:items-end">
+      <Field label="نقدي"><MoneyInput name="cash" className="text-end" value={cash} onChange={(e) => setCash(e.target.value)} /></Field>
+      <Field label="فودافون كاش"><MoneyInput name="wallet" className="text-end" value={wallet} onChange={(e) => setWallet(e.target.value)} /></Field>
+      <div className="col-span-2 sm:col-span-1"><Field label="ملاحظة"><Input name="note" placeholder={left > 0.009 ? 'مثلاً: الباقي في المحفظة' : ''} /></Field></div>
+      <Button type="submit" variant="success" className="col-span-2 sm:col-span-1" disabled={busy}><Check />{closing ? 'استلام' : 'استلام باقي'}</Button>
+    </div>
+    {left > 0.009 && <div className="text-sm font-medium text-warning">هيفضل عهدة عند المندوب {money(left)} ج.م</div>}
+    {left < -0.009 && <div className="text-sm font-medium text-danger">أكبر من اللي عنده بـ {money(-left)} ج.م</div>}
+    <FormError>{error}</FormError>
+  </form>;
+}
+
+export function CashPage() {
+  const { data, reps, nameOf } = useApp();
+  const rc = data.receipts || [];
+  const repOf = (id) => reps.find((r) => r.id === id);
+  const waiting = pendingReceipt(data.closings, rc).filter((x) => repOf(x.rep_id)).sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
+  const custody = reps.map((r) => ({ r, amt: custodyOf(data.closings, rc, r.id) })).filter((x) => x.amt > 0.009).sort((a, b) => b.amt - a.amt);
+  const todayRc = rc.filter((x) => dayKey(x.created_at) === dayKey());
+  const log = [...rc].sort((a, b) => new Date(b.created_at) - new Date(a.created_at)).slice(0, 15);
+  const dt = (x) => new Intl.DateTimeFormat('ar-EG-u-nu-latn', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(x));
+  const sumOf = (xs, k) => xs.reduce((a, x) => a + Number(x[k]), 0);
+  return <>
+    <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,200px),1fr))] gap-4">
+      <StatCard label="مستني الاستلام" value={waiting.length} sub={waiting.length ? `${money(sumOf(waiting, 'collections'))} ج.م` : 'مفيش'} icon={Clock} tone={waiting.length ? 'warning' : undefined} />
+      <StatCard label="عهدة عند المناديب" value={money(custody.reduce((a, x) => a + x.amt, 0))} sub={custody.length ? custody.map((x) => x.r.full_name).join('، ') : 'مفيش'} icon={Wallet} tone={custody.length ? 'danger' : undefined} />
+      <StatCard label="استلام النهارده" value={money(sumOf(todayRc, 'cash') + sumOf(todayRc, 'wallet'))} sub={`نقدي ${money(sumOf(todayRc, 'cash'))} · فودافون ${money(sumOf(todayRc, 'wallet'))}`} icon={Archive} tone="success" />
+    </div>
+    <Card>
+      <CardHeader><CardTitle>مستني الاستلام</CardTitle></CardHeader>
+      {waiting.length ? <div className="divide-y border-t">{waiting.map((x) => { const r = repOf(x.rep_id); const cu = custodyOf(data.closings, rc, r.id); return <div key={x.id} className="grid gap-3 px-4 py-4 sm:px-6">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <div><div className="font-semibold">{r.full_name}</div><div className="text-xs text-muted-foreground">تقفيل يوم {fmtDate(x.day + 'T12:00:00')} · {dt(x.created_at)}{x.note ? ' · ' + x.note : ''}</div></div>
+          <div className="text-end"><div className="text-xs text-muted-foreground">تحصيل التقفيل</div><div className="tnum text-lg font-bold text-success">{money(x.collections)}</div>{cu > 0.009 && <div className="text-xs text-warning">+ عهدة قديمة {money(cu)}</div>}</div>
+        </div>
+        <ReceiveForm key={x.id} rep={r} closing={x} max={Number(x.collections)} />
+      </div>; })}</div> : <Empty icon={Check} title="كل التقفيلات اتسلمت" />}
+    </Card>
+    <Card>
+      <CardHeader><CardTitle>عهدة عند المناديب</CardTitle></CardHeader>
+      {custody.length ? <div className="divide-y border-t">{custody.map(({ r, amt }) => { const last = rc.filter((y) => y.rep_id === r.id && y.note).slice(-1)[0]; return <div key={r.id} className="grid gap-3 px-4 py-4 sm:px-6">
+        <div className="flex flex-wrap items-baseline justify-between gap-2"><div><div className="font-semibold">{r.full_name}</div>{last && <div className="text-xs text-muted-foreground">{last.note}</div>}</div><div className="tnum text-lg font-bold text-danger">{money(amt)}</div></div>
+        <ReceiveForm key={r.id + amt} rep={r} max={amt} />
+      </div>; })}</div> : <Empty icon={Check} title="مفيش عهدة عند حد" />}
+    </Card>
+    <Card className="pb-2">
+      <CardHeader><CardTitle>آخر الاستلامات</CardTitle></CardHeader>
+      {log.length ? <><ul className="divide-y border-t md:hidden">{log.map((x) => { const cl = x.closing_id && data.closings.find((c) => c.id === x.closing_id); const short = cl ? Number(cl.collections) - Number(x.cash) - Number(x.wallet) : 0; return <li key={x.id} className="flex items-start gap-3 px-4 py-3">
+        <div className="min-w-0 flex-1"><div className="font-medium">{nameOf(x.rep_id)}</div>
+          <div className="text-xs text-muted-foreground">{dt(x.created_at)} · {cl ? `تقفيل ${fmtDate(cl.day + 'T12:00:00')}` : 'استلام باقي'}{short > 0.009 && <span className="font-medium text-warning"> · عهدة {money(short)}</span>}</div>
+          {x.note && <div className="text-xs text-muted-foreground">{x.note}</div>}</div>
+        <div className="shrink-0 text-end"><div className="tnum font-semibold">{money(Number(x.cash) + Number(x.wallet))}</div>{Number(x.wallet) > 0 && <div className="tnum text-xs text-muted-foreground">فودافون {money(x.wallet)}</div>}</div>
+      </li>; })}</ul><div className="max-md:hidden"><Table><THead><TR><TH>الوقت</TH><TH>المندوب</TH><TH className="text-end">نقدي</TH><TH className="text-end">فودافون كاش</TH><TH>البيان</TH><TH>استلم</TH></TR></THead>
+        <TBody>{log.map((x) => { const cl = x.closing_id && data.closings.find((c) => c.id === x.closing_id); const short = cl ? Number(cl.collections) - Number(x.cash) - Number(x.wallet) : 0; return <TR key={x.id}>
+          <TD className="whitespace-nowrap text-xs text-muted-foreground">{dt(x.created_at)}</TD>
+          <TD className="font-medium">{nameOf(x.rep_id)}</TD>
+          <TD className="tnum text-end">{Number(x.cash) ? money(x.cash) : '—'}</TD>
+          <TD className="tnum text-end">{Number(x.wallet) ? money(x.wallet) : '—'}</TD>
+          <TD className="text-xs">{cl ? `تقفيل ${fmtDate(cl.day + 'T12:00:00')}` : 'استلام باقي'}{short > 0.009 && <span className="font-medium text-warning"> · عهدة {money(short)}</span>}{x.note ? <div className="text-muted-foreground">{x.note}</div> : null}</TD>
+          <TD className="whitespace-nowrap text-xs text-muted-foreground">{nameOf(x.created_by)}</TD>
+        </TR>; })}</TBody></Table></div></> : <Empty icon={Archive} title="مفيش استلامات" />}
     </Card>
   </>;
 }

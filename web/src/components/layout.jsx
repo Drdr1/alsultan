@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { LayoutDashboard, Users, Store, AlertTriangle, ClipboardCheck, UserPlus, Bell, LogOut, ChevronLeft, ArrowRight, Zap, Home, Archive, Moon, Sun, ShareIcon, BellRingingIcon as BellRinging, Settings, FileText, CalendarDays } from './icons.jsx';
-import { TERM_DAYS, money, REP_TYPE, fmtDate } from '../lib/core.js';
+import { LayoutDashboard, Users, Store, AlertTriangle, ClipboardCheck, UserPlus, Bell, LogOut, ChevronLeft, ArrowRight, Zap, Home, Archive, Moon, Sun, ShareIcon, BellRingingIcon as BellRinging, Settings, FileText, CalendarDays, Wallet } from './icons.jsx';
+import { TERM_DAYS, money, REP_TYPE, fmtDate, pendingReceipt } from '../lib/core.js';
+// a cashier with no other job lands straight on the cash office
+export const cashierOnly = (me) => me?.role === 'admin' && !me.is_owner && (me.perms || []).length === 1 && me.perms[0] === 'cash';
 import { permission, enableNotifications, isIOS, isStandalone, canInstall, install, onPWAChange } from '../lib/notify.js';
 import { useApp } from '../lib/store.jsx';
 import { Avatar, Badge, Button, Select, cn } from './ui.jsx';
@@ -60,7 +62,14 @@ export function scopeLabel(scopes, agencyName) {
 }
 
 function useNav() {
-  const { me, data, raw, overdue, owner } = useApp();
+  const { me, data, raw, overdue, owner, can } = useApp();
+  const waiting = me.role === 'admin' && (owner || can('cash')) ? pendingReceipt(data.closings, data.receipts).length : 0;
+  if (cashierOnly(me)) return [
+    ['home', Wallet, 'الخزنة', waiting, 'warning'],
+    ['reps', Users, 'المناديب', 0],
+    ['customers', Store, 'العملاء', 0],
+    ['report', CalendarDays, 'النتيجة اليومية', 0],
+  ];
   if (me.role === 'admin') return [
     ['home', LayoutDashboard, 'لوحة التحكم', 0],
     ['reps', Users, 'المناديب', 0],
@@ -68,6 +77,7 @@ function useNav() {
     ['overdue', AlertTriangle, 'المتأخرين', overdue.length, 'danger'],
     ['approvals', ClipboardCheck, 'الطلبات', data.transactions.filter((t) => t.status === 'pending').length + data.customers.filter((c) => c.status === 'pending').length, 'warning'],
     ['report', CalendarDays, 'النتيجة اليومية', 0],
+    ...(owner || can('cash') ? [['cash', Wallet, 'الخزنة', waiting, 'warning']] : []),
     ['accounts', UserPlus, 'حسابات جديدة', raw.profiles.filter((r) => r.role === 'rep' && !r.active).length, 'brand'],
     ...(owner ? [['settings', Settings, 'الإعدادات والصلاحيات', 0]] : []),
   ];
@@ -75,7 +85,7 @@ function useNav() {
 }
 
 const SHORT = { home: 'الرئيسية', approvals: 'الطلبات', accounts: 'الحسابات' };
-const TITLES = { home: 'لوحة التحكم', reps: 'المناديب', customers: 'العملاء', overdue: 'العملاء المتأخرين', approvals: 'الطلبات (تصحيح، مرتجع، تكويد)', accounts: 'حسابات جديدة', report: 'النتيجة', settings: 'الإعدادات والصلاحيات' };
+const TITLES = { home: 'لوحة التحكم', reps: 'المناديب', customers: 'العملاء', overdue: 'العملاء المتأخرين', approvals: 'الطلبات (تصحيح، مرتجع، تكويد)', accounts: 'حسابات جديدة', report: 'النتيجة', cash: 'الخزنة', settings: 'الإعدادات والصلاحيات' };
 
 function BellMenu() {
   const { overdue, go, me, nameOf, stats, overLimit, idleReps, unclosedReps, agency } = useApp();
@@ -124,7 +134,7 @@ export function Layout({ children }) {
   const active = view.name === 'rep' ? 'reps' : view.name === 'customer' ? (stack[0]?.name || 'home') : view.name;
   const trail = [];
   if (stack.length) {
-    trail.push(me.role === 'rep' && active === 'home' ? 'الرئيسية' : TITLES[active] || 'الرئيسية');
+    trail.push(me.role === 'rep' && active === 'home' ? 'الرئيسية' : cashierOnly(me) && active === 'home' ? 'الخزنة' : TITLES[active] || 'الرئيسية');
     if (view.name === 'rep') trail.push(data.profiles.find((p) => p.id === view.id)?.full_name);
     if (view.name === 'customer') {
       const c = data.customers.find((x) => x.id === view.id);
@@ -132,7 +142,7 @@ export function Layout({ children }) {
       trail.push(c?.name);
     }
   }
-  const title = stack.length ? trail[trail.length - 1] : (me.role === 'rep' && active === 'home' ? 'الرئيسية' : TITLES[active]);
+  const title = stack.length ? trail[trail.length - 1] : (me.role === 'rep' && active === 'home' ? 'الرئيسية' : cashierOnly(me) && active === 'home' ? 'الخزنة' : TITLES[active]);
   return <div className="flex min-h-full">
     {/* sidebar */}
     <aside className="print:!hidden sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-e bg-sidebar lg:flex">
@@ -165,7 +175,8 @@ export function Layout({ children }) {
         </div>
         <div className="hidden w-48 shrink-0 md:block"><AgencyPicker /></div>
         <ThemeToggle />
-        {me.role === 'admin' && <Button variant="outline" size="icon" className="lg:hidden" onClick={() => nav('report')} aria-label="النتيجة اليومية"><CalendarDays /></Button>}
+        {me.role === 'admin' && !cashierOnly(me) && <Button variant="outline" size="icon" className="lg:hidden" onClick={() => nav('report')} aria-label="النتيجة اليومية"><CalendarDays /></Button>}
+        {me.role === 'admin' && !cashierOnly(me) && items.some(([k]) => k === 'cash') && <Button variant="outline" size="icon" className="lg:hidden" onClick={() => nav('cash')} aria-label="الخزنة"><Wallet /></Button>}
         {me.is_owner && <Button variant="outline" size="icon" className="lg:hidden" onClick={() => nav('settings')} aria-label="الإعدادات"><Settings /></Button>}
         <BellMenu />
         <Button variant="outline" size="icon" className="lg:hidden" onClick={signOut} aria-label="تسجيل الخروج"><LogOut /></Button>
@@ -183,8 +194,8 @@ export function Layout({ children }) {
 
     {/* mobile bottom nav */}
     <nav className="print:hidden fixed inset-x-0 bottom-0 z-30 flex border-t bg-background/95 px-1 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden">
-      {items.filter(([k]) => k !== 'settings' && k !== 'report').map(([k, I, l, n]) => <button key={k} onClick={() => nav(k)} className={cn('relative flex min-w-0 flex-1 flex-col items-center gap-1 py-2.5 text-[0.75rem]', active === k ? 'font-semibold text-foreground' : 'text-muted-foreground')}>
-        <I className="size-5" /><span className="max-w-full truncate">{SHORT[k] || l}</span>
+      {items.filter(([k]) => k !== 'settings' && k !== 'cash' && (k !== 'report' || cashierOnly(me))).map(([k, I, l, n]) => <button key={k} onClick={() => nav(k)} className={cn('relative flex min-w-0 flex-1 flex-col items-center gap-1 py-2.5 text-[0.75rem]', active === k ? 'font-semibold text-foreground' : 'text-muted-foreground')}>
+        <I className="size-5" /><span className="max-w-full truncate">{(!cashierOnly(me) && SHORT[k]) || l}</span>
         {n > 0 && <span className="absolute top-1.5 grid h-4 min-w-4 place-items-center rounded-full bg-danger px-1 text-[0.625rem] font-bold text-white" style={{ insetInlineStart: 'calc(50% + 4px)' }}>{n}</span>}
       </button>)}
     </nav>

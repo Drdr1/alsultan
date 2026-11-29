@@ -25,7 +25,17 @@ export const parseAmount = (s) => {
 export const safe = (fn, fallback) => { try { return fn(); } catch { return fallback; } };
 export const KIND = { opening: 'رصيد افتتاحي', invoice: 'فاتورة آجل', collection: 'تحصيل', return: 'مرتجع', correction: 'تصحيح' };
 // Admin permissions an owner can give a manager (owners have all of them).
-export const PERMS = { credit: 'تعديل حد الائتمان', review: 'التصحيح والمرتجعات', coding: 'تكويد العملاء' };
+export const PERMS = { credit: 'تعديل حد الائتمان', review: 'التصحيح والمرتجعات', coding: 'تكويد العملاء', cash: 'استلام الخزنة' };
+// Cash office: each closing waits for the cashier, who writes what he actually got (cash / Vodafone Cash).
+// What the rep collected but has not handed in yet (e.g. stuck in a wallet with a monthly limit) stays on him as custody (عهدة).
+export const receivedOf = (receipts, closingId) => (receipts || []).filter((x) => x.closing_id === closingId).reduce((a, x) => a + Number(x.cash) + Number(x.wallet), 0);
+export function custodyOf(closings, receipts, repId) {
+  const rc = (receipts || []).filter((x) => x.rep_id === repId);
+  const done = new Set(rc.map((x) => x.closing_id).filter(Boolean));
+  const due = (closings || []).filter((x) => x.rep_id === repId && done.has(x.id)).reduce((a, x) => a + Number(x.collections), 0);
+  return Math.round((due - rc.reduce((a, x) => a + Number(x.cash) + Number(x.wallet), 0)) * 100) / 100;
+}
+export const pendingReceipt = (closings, receipts, repId) => (closings || []).filter((x) => (!repId || x.rep_id === repId) && !(receipts || []).some((r) => r.closing_id === x.id));
 export const dayKey = (d = Date.now()) => { const x = new Date(d); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; };
 // A rep's day has no fixed hours: it stays open until he closes it, and the next day starts right after.
 const ms = (x) => new Date(x).getTime();
@@ -125,6 +135,7 @@ export function demoSeed() {
     { id: 'u-younis', username: 'younis', full_name: 'محمد يونس', role: 'admin', title: 'مشرف تجزئة', scopes: [{ agency_id: 'ag-tiger', rep_type: 'retail' }], credit_limit: 0, active: true, created_at: at(110) },
     { id: 'u-aref', username: 'aref', full_name: 'أحمد عارف', role: 'admin', title: 'مشرف جملة', scopes: [{ agency_id: 'ag-tiger', rep_type: 'wholesale' }], credit_limit: 0, active: true, created_at: at(110) },
     { id: 'u-mokhtar', username: 'mokhtar', full_name: 'محمد مختار', role: 'admin', title: 'محاسب الفرع', scopes: [{ agency_id: 'ag-tiger', rep_type: 'retail' }, { agency_id: 'ag-tiger', rep_type: 'wholesale' }], perms: ['credit', 'review', 'coding'], credit_limit: 0, active: true, created_at: at(110) },
+    { id: 'u-khazna', username: 'khazna', full_name: 'موظف الخزنة', role: 'admin', title: 'موظف خزنة', scopes: [{ agency_id: 'ag-tiger', rep_type: 'retail' }, { agency_id: 'ag-tiger', rep_type: 'wholesale' }, { agency_id: 'ag-molfix', rep_type: 'retail' }, { agency_id: 'ag-molfix', rep_type: 'wholesale' }], perms: ['cash'], credit_limit: 0, active: true, created_at: at(110) },
     { id: 'u-ezzat', username: 'ezzat', full_name: 'محمد عزت', role: 'admin', title: 'محاسب', scopes: [{ agency_id: 'ag-tiger', rep_type: 'retail' }, { agency_id: 'ag-tiger', rep_type: 'wholesale' }], perms: ['credit', 'review', 'coding'], credit_limit: 0, active: true, created_at: at(110) },
     { id: 'u-gomaa', username: 'gomaa', full_name: 'محمود جمعة', role: 'admin', title: 'محاسب', scopes: [{ agency_id: 'ag-tiger', rep_type: 'retail' }, { agency_id: 'ag-tiger', rep_type: 'wholesale' }], perms: ['credit', 'review', 'coding'], credit_limit: 0, active: true, created_at: at(110) },
     { id: 'u-ahmed', username: 'ahmed', full_name: 'أحمد عبد العزيز', role: 'rep', credit_limit: 1000000, rep_type: 'wholesale', agency_id: 'ag-tiger', active: true, created_at: at(100) },
@@ -200,16 +211,29 @@ export function demoSeed() {
       prev = end;
     }
   }
+  // the cashier received every closing in full, except: mahmoud's last one is still waiting,
+  // and ahmed's last one is waiting too, the one before it came short (part stuck in his Vodafone Cash wallet)
+  const receipts = [];
+  for (const rep of ['u-ahmed', 'u-mahmoud', 'u-karim']) {
+    const cl = closings.filter((x) => x.rep_id === rep);
+    cl.forEach((x, i) => {
+      const last = i === cl.length - 1;
+      if ((rep === 'u-mahmoud' || rep === 'u-ahmed') && last) return;
+      const col = Number(x.collections);
+      if (rep === 'u-ahmed' && i === cl.length - 2 && col > 0) { const stuck = Math.min(col, 5000); receipts.push({ id: uid(), rep_id: rep, closing_id: x.id, cash: col - stuck, wallet: 0, note: 'باقي فودافون كاش، الليمت خلص', created_by: 'u-khazna', created_at: x.created_at }); return; }
+      receipts.push({ id: uid(), rep_id: rep, closing_id: x.id, cash: col, wallet: 0, note: '', created_by: 'u-khazna', created_at: x.created_at });
+    });
+  }
   const agencies = [{ id: 'ag-tiger', name: 'تايجر', created_at: at(120) }, { id: 'ag-molfix', name: 'مولفيكس', created_at: at(120) }];
-  return { v: 1, agencies, profiles, passwords, customers, transactions, closings };
+  return { v: 1, agencies, profiles, passwords, customers, transactions, closings, receipts };
 }
 
 export function DemoBackend() {
-  const KEY = 'alsultan-demo-v11';
+  const KEY = 'alsultan-demo-v12';
   const SKEY = 'alsultan-demo-session';
   let memSession = null;
   let db = safe(() => JSON.parse(localStorage.getItem(KEY)), null) || demoSeed();
-  db.closings ||= [];
+  db.closings ||= []; db.receipts ||= [];
   const persist = () => safe(() => localStorage.setItem(KEY, JSON.stringify(db)));
   persist();
   const ch = 'BroadcastChannel' in window ? new BroadcastChannel(KEY) : null;
@@ -294,9 +318,9 @@ export function DemoBackend() {
     },
     async signOut() { setSession(null); },
     async loadAll() {
-      const m = me(); if (!m) return { agencies: [], profiles: [], customers: [], transactions: [], closings: [] };
+      const m = me(); if (!m) return { agencies: [], profiles: [], customers: [], transactions: [], closings: [], receipts: [] };
       if (m.role === 'admin') {
-        if (isOwner(m)) return structuredClone({ agencies: db.agencies, profiles: db.profiles, customers: db.customers, transactions: db.transactions, closings: db.closings });
+        if (isOwner(m)) return structuredClone({ agencies: db.agencies, profiles: db.profiles, customers: db.customers, transactions: db.transactions, closings: db.closings, receipts: db.receipts });
         const reps = new Set(db.profiles.filter((p) => repVisible(m, p.id)).map((p) => p.id));
         return structuredClone({
           agencies: db.agencies.filter((a) => (m.scopes || []).some((x) => x.agency_id === a.id)),
@@ -304,9 +328,10 @@ export function DemoBackend() {
           customers: db.customers.filter((c) => reps.has(c.rep_id)),
           transactions: db.transactions.filter((t) => reps.has(t.rep_id)),
           closings: db.closings.filter((x) => reps.has(x.rep_id)),
+          receipts: db.receipts.filter((x) => reps.has(x.rep_id)),
         });
       }
-      return structuredClone({ agencies: db.agencies.filter((a) => a.id === m.agency_id), profiles: [m], customers: db.customers.filter((c) => c.rep_id === m.id), transactions: db.transactions.filter((t) => t.rep_id === m.id), closings: db.closings.filter((x) => x.rep_id === m.id) });
+      return structuredClone({ agencies: db.agencies.filter((a) => a.id === m.agency_id), profiles: [m], customers: db.customers.filter((c) => c.rep_id === m.id), transactions: db.transactions.filter((t) => t.rep_id === m.id), closings: db.closings.filter((x) => x.rep_id === m.id), receipts: db.receipts.filter((x) => x.rep_id === m.id) });
     },
     async addCustomer({ name, owner_name, phone, location, photo, opening, opening_date, rep_id }) {
       const m = requireActive();
@@ -339,6 +364,30 @@ export function DemoBackend() {
         if (Number(c.opening_amount) > 0) insertTx({ customer_id: c.id, kind: 'opening', amount: c.opening_amount, note: 'رصيد افتتاحي', occurred_at: c.opening_date, fromCoding: true });
       } else c.status = 'rejected';
       c.reviewed_by = m.id; c.reviewed_at = new Date().toISOString();
+      commit({ table: 'customers', type: 'UPDATE', row: c });
+    },
+    async receive({ closing_id, rep_id, cash, wallet, note }) {
+      const m = requireActive(); if (!hasPerm(m, 'cash')) throw new Error('الاستلام لموظف الخزنة بس');
+      if (!repVisible(m, rep_id)) throw new Error('المندوب ده مش عندك');
+      const c = Number(cash) || 0, w = Number(wallet) || 0;
+      if (c < 0 || w < 0) throw new Error('اكتب مبلغ صحيح');
+      if (closing_id) {
+        const cl = db.closings.find((x) => x.id === closing_id && x.rep_id === rep_id); if (!cl) throw new Error('التقفيل ده مش موجود');
+        if (db.receipts.some((x) => x.closing_id === closing_id)) throw new Error('التقفيل ده اتسلّم قبل كده');
+        if (c + w > Number(cl.collections) + custodyOf(db.closings, db.receipts, rep_id) + 0.009) throw new Error('المبلغ أكبر من اللي عند المندوب');
+      } else {
+        if (!(c + w > 0)) throw new Error('اكتب المبلغ');
+        if (c + w > custodyOf(db.closings, db.receipts, rep_id) + 0.009) throw new Error('المبلغ أكبر من العهدة اللي عند المندوب');
+      }
+      const x = { id: uid(), rep_id, closing_id: closing_id || null, cash: c, wallet: w, note: (note || '').trim(), created_by: m.id, created_at: new Date().toISOString() };
+      db.receipts.push(x); commit({ table: 'cash_receipts', type: 'INSERT', row: x }); return x;
+    },
+    async deleteCustomer(id) {
+      const m = requireActive(); if (!hasPerm(m, 'coding')) throw new Error('حذف التاجر محتاج صلاحية تكويد العملاء');
+      const c = db.customers.find((x) => x.id === id);
+      if (!c || !repVisible(m, c.rep_id)) throw new Error('العميل غير موجود');
+      if (Math.abs(balOf((t) => t.customer_id === id)) > 0.009 && !isOwner(m)) throw new Error('العميل عليه فلوس، الحذف للمدير العام بس');
+      c.status = 'deleted'; c.deleted_by = m.id; c.deleted_at = new Date().toISOString();
       commit({ table: 'customers', type: 'UPDATE', row: c });
     },
     async closeDay({ note } = {}) {
@@ -420,8 +469,8 @@ export async function SupabaseBackend() {
     },
     async signOut() { await sb.auth.signOut(); },
     async loadAll() {
-      const [agencies, profiles, customers, transactions, closings] = await Promise.all([fetchAll('agencies', 'name'), fetchAll('profiles', 'created_at'), fetchAll('customers', 'created_at'), fetchAll('transactions', 'occurred_at'), fetchAll('day_closings', 'day')]);
-      return { agencies, profiles, customers, transactions, closings };
+      const [agencies, profiles, customers, transactions, closings, receipts] = await Promise.all([fetchAll('agencies', 'name'), fetchAll('profiles', 'created_at'), fetchAll('customers', 'created_at'), fetchAll('transactions', 'occurred_at'), fetchAll('day_closings', 'day'), fetchAll('cash_receipts', 'created_at')]);
+      return { agencies, profiles, customers, transactions, closings, receipts };
     },
     async photoUrl(c) { if (!c?.photo) return null; if (c.photo.startsWith('data:')) return c.photo; const { data } = await sb.storage.from('shop-photos').createSignedUrl(c.photo, 3600); return data?.signedUrl || null; },
     async addCustomer(c) {
@@ -436,6 +485,8 @@ export async function SupabaseBackend() {
       fail(error); return data;
     },
     async codeCustomer(id, approve, code) { const { error } = await sb.rpc('code_customer', { p_id: id, p_approve: !!approve, p_code: code || null }); fail(error); },
+    async receive({ closing_id, rep_id, cash, wallet, note }) { const { data, error } = await sb.from('cash_receipts').insert({ closing_id: closing_id || null, rep_id, cash: Number(cash) || 0, wallet: Number(wallet) || 0, note: note || null }).select().single(); fail(error); return data; },
+    async deleteCustomer(id) { const { error } = await sb.rpc('delete_customer', { p_id: id }); fail(error); },
     async closeDay({ note } = {}) { const { data, error } = await sb.from('day_closings').insert({ note: note || null }).select().single(); fail(error); return data; },
     async addTransaction(t) {
       const row = { customer_id: t.customer_id, rep_id: t.rep_id, kind: t.kind, amount: t.amount, note: t.note || null, corrects_id: t.corrects_id || null, invoice_no: t.invoice_no || null };

@@ -52,7 +52,7 @@ alter table public.profiles add column if not exists scopes jsonb not null defau
 -- job title shown in the app, e.g. مدير عام / مدير فرع تايجر / مشرف تجزئة / مشرف جملة (set by owners)
 alter table public.profiles add column if not exists title text;
 -- what a manager may do besides looking: 'credit' (change credit limits), 'review' (corrections and returns),
--- 'coding' (give new customers a code). Owners can do all of it.
+-- 'coding' (give new customers a code), 'cash' (cash office: receive the reps' closings). Owners can do all of it.
 alter table public.profiles add column if not exists perms jsonb not null default '[]'::jsonb;
 
 create or replace function public.is_owner() returns boolean
@@ -169,7 +169,12 @@ alter table public.customers add column if not exists owner_name text;
 alter table public.customers add column if not exists photo text; -- path of the shop photo in storage bucket shop-photos
 -- a rep's new customer is a coding request (pending) until someone with the 'coding' permission gives it a code
 alter table public.customers add column if not exists code text;
-alter table public.customers add column if not exists status text not null default 'approved' check (status in ('pending','approved','rejected'));
+alter table public.customers add column if not exists status text not null default 'approved' check (status in ('pending','approved','rejected','deleted'));
+-- a deleted trader (حذف تاجر) is hidden with his history, never erased
+alter table public.customers drop constraint if exists customers_status_check;
+alter table public.customers add constraint customers_status_check check (status in ('pending','approved','rejected','deleted'));
+alter table public.customers add column if not exists deleted_by uuid references public.profiles(id);
+alter table public.customers add column if not exists deleted_at timestamptz;
 alter table public.customers add column if not exists opening_amount numeric(14,2) not null default 0 check (opening_amount >= 0);
 alter table public.customers add column if not exists opening_date timestamptz;
 alter table public.customers add column if not exists reviewed_by uuid references public.profiles(id);
@@ -222,7 +227,12 @@ begin
   end if;
   new.debt_type := coalesce((select rep_type from public.profiles where id = new.rep_id), old.debt_type);
   new.agency_id := (select agency_id from public.profiles where id = new.rep_id);
-  if (new.status, new.code) is distinct from (old.status, old.code) then
+  if old.status = 'deleted' then raise exception 'العميل ده اتحذف';
+  elsif new.status = 'deleted' then
+    if not public.has_perm('coding') then raise exception 'حذف التاجر محتاج صلاحية تكويد العملاء'; end if;
+    if abs(public.customer_balance(old.id)) > 0.009 and not public.is_owner() then raise exception 'العميل عليه فلوس، الحذف للمدير العام بس'; end if;
+    new.deleted_by := auth.uid(); new.deleted_at := now();
+  elsif (new.status, new.code) is distinct from (old.status, old.code) then
     if not public.has_perm('coding') then raise exception 'تكويد العملاء محتاج صلاحية'; end if;
     if old.status <> 'pending' and new.status is distinct from old.status then raise exception 'الطلب ده اتراجع قبل كده'; end if;
     if new.status = 'approved' and coalesce(trim(new.code), '') = '' then raise exception 'اكتب كود العميل'; end if;
@@ -297,7 +307,8 @@ $$;
 create or replace function public.rep_balance(rid uuid) returns numeric
 language sql stable security definer set search_path = public as $$
   select coalesce(sum(case when kind in ('collection','return') then -amount else amount end), 0)
-  from public.transactions where rep_id = rid and status = 'approved';
+  from public.transactions t where t.rep_id = rid and t.status = 'approved'
+    and not exists (select 1 from public.customers c where c.id = t.customer_id and c.status = 'deleted');
 $$;
 
 create or replace function public.guard_tx_insert() returns trigger
@@ -315,6 +326,7 @@ begin
   if cust.id is null then raise exception 'العميل غير موجود'; end if;
   if me.role <> 'admin' and cust.rep_id <> me.id then raise exception 'العميل ده مش بتاعك'; end if;
   if me.role = 'admin' and not public.can_manage_rep(cust.rep_id) then raise exception 'العميل ده مش في توكيلك'; end if;
+  if cust.status = 'deleted' then raise exception 'العميل ده اتحذف'; end if;
   if cust.status <> 'approved' then raise exception 'العميل ده لسه مستني التكويد'; end if;
   if me.role = 'admin' and new.kind in ('correction','return') and not public.has_perm('review') then
     raise exception 'التصحيح والمرتجعات محتاجين صلاحية';
@@ -517,6 +529,75 @@ end $$;
 -- ---------------------------------------------------------------------
 -- Row Level Security
 -- ---------------------------------------------------------------------
+-- ---------------------------------------------------------------------
+-- حذف تاجر
+-- ---------------------------------------------------------------------
+create or replace function public.delete_customer(p_id uuid) returns void
+language plpgsql security invoker set search_path = public as $$
+begin
+  update public.customers set status = 'deleted' where id = p_id;
+  if not found then raise exception 'العميل غير موجود'; end if;
+end $$;
+
+-- ---------------------------------------------------------------------
+-- Cash office (الخزنة): the cashier writes what he actually got for each closing, cash and Vodafone Cash apart.
+-- What the rep collected but did not hand in (e.g. stuck in a wallet with a monthly limit) stays on him as custody (عهدة)
+-- until a later receipt with no closing ("استلام باقي"). Append-only.
+-- ---------------------------------------------------------------------
+create table if not exists public.cash_receipts (
+  id          uuid primary key default gen_random_uuid(),
+  rep_id      uuid not null references public.profiles(id),
+  closing_id  uuid references public.day_closings(id),
+  cash        numeric(14,2) not null default 0 check (cash >= 0),
+  wallet      numeric(14,2) not null default 0 check (wallet >= 0),
+  note        text,
+  created_by  uuid not null default auth.uid() references public.profiles(id),
+  created_at  timestamptz not null default now()
+);
+create unique index if not exists cash_receipts_closing_key on public.cash_receipts(closing_id) where closing_id is not null;
+create index if not exists cash_receipts_rep_idx on public.cash_receipts(rep_id, created_at);
+
+create or replace function public.rep_custody(rid uuid) returns numeric
+language sql stable security definer set search_path = public as $$
+  select coalesce((select sum(d.collections) from public.day_closings d where d.rep_id = rid and exists (select 1 from public.cash_receipts r where r.closing_id = d.id)), 0)
+       - coalesce((select sum(r.cash + r.wallet) from public.cash_receipts r where r.rep_id = rid), 0);
+$$;
+
+create or replace function public.guard_receipt_insert() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare cl public.day_closings; owed numeric;
+begin
+  if not public.has_perm('cash') then raise exception 'الاستلام لموظف الخزنة بس'; end if;
+  if not public.can_manage_rep(new.rep_id) then raise exception 'المندوب ده مش عندك'; end if;
+  new.created_by := auth.uid(); new.created_at := now();
+  owed := public.rep_custody(new.rep_id);
+  if new.closing_id is not null then
+    select * into cl from public.day_closings where id = new.closing_id;
+    if cl.id is null or cl.rep_id <> new.rep_id then raise exception 'التقفيل ده مش موجود'; end if;
+    if exists (select 1 from public.cash_receipts where closing_id = new.closing_id) then raise exception 'التقفيل ده اتسلّم قبل كده'; end if;
+    if new.cash + new.wallet > cl.collections + owed + 0.009 then raise exception 'المبلغ أكبر من اللي عند المندوب'; end if;
+  else
+    if new.cash + new.wallet <= 0 then raise exception 'اكتب المبلغ'; end if;
+    if new.cash + new.wallet > owed + 0.009 then raise exception 'المبلغ أكبر من العهدة اللي عند المندوب'; end if;
+  end if;
+  return new;
+end $$;
+drop trigger if exists cash_receipts_guard on public.cash_receipts;
+create trigger cash_receipts_guard before insert on public.cash_receipts
+  for each row execute function public.guard_receipt_insert();
+
+create or replace function public.no_receipt_change() returns trigger
+language plpgsql as $$ begin raise exception 'الاستلامات لا تعدل ولا تتمسح'; end $$;
+drop trigger if exists cash_receipts_lock on public.cash_receipts;
+create trigger cash_receipts_lock before update or delete on public.cash_receipts
+  for each row execute function public.no_receipt_change();
+
+alter table public.cash_receipts enable row level security;
+drop policy if exists receipts_select on public.cash_receipts;
+create policy receipts_select on public.cash_receipts for select using (rep_id = auth.uid() or public.can_manage_rep(rep_id));
+drop policy if exists receipts_insert on public.cash_receipts;
+create policy receipts_insert on public.cash_receipts for insert with check (public.has_perm('cash'));
+
 alter table public.profiles     enable row level security;
 alter table public.customers    enable row level security;
 alter table public.transactions enable row level security;
@@ -571,6 +652,7 @@ do $$ begin
   begin alter publication supabase_realtime add table public.profiles;     exception when duplicate_object then null; end;
   begin alter publication supabase_realtime add table public.agencies;     exception when duplicate_object then null; end;
   begin alter publication supabase_realtime add table public.day_closings; exception when duplicate_object then null; end;
+  begin alter publication supabase_realtime add table public.cash_receipts; exception when duplicate_object then null; end;
 end $$;
 
 -- ---------------------------------------------------------------------

@@ -13,7 +13,7 @@ export function AppProvider({ children }) {
   const [api, setApi] = useState(null);
   const [boot, setBoot] = useState({ ready: false, error: '' });
   const [me, setMe] = useState(null);
-  const [raw, setData] = useState({ agencies: [], profiles: [], customers: [], transactions: [], closings: [] });
+  const [raw, setData] = useState({ agencies: [], profiles: [], customers: [], transactions: [], closings: [], receipts: [] });
   const [agency, setAgencyState] = useState(() => { try { return sessionStorage.getItem('alsultan-agency') || 'all'; } catch { return 'all'; } });
   const setAgency = (a) => { setAgencyState(a); try { sessionStorage.setItem('alsultan-agency', a); } catch { /* storage blocked */ } };
   const [live, setLive] = useState('SUBSCRIBED');
@@ -35,7 +35,7 @@ export function AppProvider({ children }) {
     if (activeAgency === 'all') return { ...raw, closings, customers: raw.customers.filter(live) };
     const profiles = raw.profiles.filter((p) => p.role === 'admin' || p.agency_id === activeAgency);
     const repIds = new Set(profiles.filter((p) => p.role === 'rep').map((p) => p.id));
-    return { ...raw, profiles, customers: raw.customers.filter((c) => live(c) && repIds.has(c.rep_id)), transactions: raw.transactions.filter((t) => repIds.has(t.rep_id)), closings: closings.filter((x) => repIds.has(x.rep_id)) };
+    return { ...raw, profiles, customers: raw.customers.filter((c) => live(c) && repIds.has(c.rep_id)), transactions: raw.transactions.filter((t) => repIds.has(t.rep_id)), closings: closings.filter((x) => repIds.has(x.rep_id)), receipts: (raw.receipts || []).filter((x) => repIds.has(x.rep_id)) };
   }, [raw, activeAgency]);
   const agencyName = useCallback((id) => agencies.find((a) => a.id === id)?.name || '', [agencies]);
   const meRef = useRef(null); meRef.current = me;
@@ -46,7 +46,10 @@ export function AppProvider({ children }) {
 
   const reload = useCallback(async (a = api) => {
     if (!a) return;
-    const d = await a.loadAll();
+    const d0 = await a.loadAll();
+    // a deleted trader disappears with his transactions (they stay in the database archive)
+    const gone = new Set(d0.customers.filter((c) => c.status === 'deleted').map((c) => c.id));
+    const d = { ...d0, receipts: d0.receipts || [], customers: d0.customers.filter((c) => !gone.has(c.id)), transactions: d0.transactions.filter((t) => !gone.has(t.customer_id)) };
     setData(d);
     const fresh = d.profiles.find((p) => p.id === meRef.current?.id);
     if (fresh) setMe(fresh);
@@ -172,7 +175,7 @@ export function AppProvider({ children }) {
   const nav = (name) => { setView({ name }); setStack([]); window.scrollTo({ top: 0 }); };
 
   const signIn = async (u, p) => { const m = await api.signIn(u, p); setMe(m); setView({ name: 'home' }); setStack([]); await reload(); };
-  const signOut = async () => { await api.signOut(); setMe(null); setData({ agencies: [], profiles: [], customers: [], transactions: [], closings: [] }); setView({ name: 'home' }); setStack([]); };
+  const signOut = async () => { await api.signOut(); setMe(null); setData({ agencies: [], profiles: [], customers: [], transactions: [], closings: [], receipts: [] }); setView({ name: 'home' }); setStack([]); };
 
   const can = useCallback((k) => hasPerm(me, k), [me]);
   const myDay = me?.role === 'rep' ? openDay(raw.closings, raw.transactions, me.id) : null;

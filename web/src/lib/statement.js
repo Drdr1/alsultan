@@ -5,7 +5,7 @@ const lateDays = (due, now) => Math.round((startOfDay(now) - startOfDay(due)) / 
 
 const d = (x) => (x ? new Date(x).toLocaleDateString('en-GB') : '');
 
-export function statementSheets({ reps, customers, stats, agencyName = () => '', dayTx = [], day = '' }) {
+export function statementSheets({ reps, customers, stats, agencyName = () => '', dayTx = [], day = '', custody = () => 0 }) {
   // collections of the chosen day, per rep and per shop
   const col = dayTx.filter((t) => t.kind === 'collection');
   const colRep = (id) => col.filter((t) => t.rep_id === id).reduce((a, t) => a + Number(t.amount), 0);
@@ -16,10 +16,10 @@ export function statementSheets({ reps, customers, stats, agencyName = () => '',
     .filter((x) => x.s.balance > 0.009)
     .sort((a, b) => b.s.balance - a.s.balance);
   const now = Date.now();
-  const summary = { name: 'الملخص', title: `كشف المديونية ${d(now)} · تحصيل يوم ${dl}`, head: ['المندوب', 'التوكيل', 'عدد المحلات', 'إجمالي المديونية', 'متأخر', 'حد الائتمان', `تحصيل يوم ${dl}`],
+  const summary = { name: 'الملخص', title: `كشف المديونية ${d(now)} · تحصيل يوم ${dl}`, head: ['المندوب', 'التوكيل', 'عدد المحلات', 'إجمالي المديونية', 'متأخر', 'حد الائتمان', `تحصيل يوم ${dl}`, 'عهدة عند المندوب (مسلمهاش للخزنة)'],
     rows: reps.map((r) => { const l = ofRep(r); const late = l.reduce((a, x) => a + x.s.openItems.filter((o) => lateDays(o.due, now) > 0).reduce((b, o) => b + o.left, 0), 0);
-      return [r.full_name, agencyName(r.agency_id), l.length, l.reduce((a, x) => a + x.s.balance, 0), Math.round(late * 100) / 100, Number(r.credit_limit) || 0, colRep(r.id)]; }) };
-  summary.rows.push(['الإجمالي', '', summary.rows.reduce((a, r) => a + r[2], 0), summary.rows.reduce((a, r) => a + r[3], 0), summary.rows.reduce((a, r) => a + r[4], 0), '', summary.rows.reduce((a, r) => a + r[6], 0)]);
+      return [r.full_name, agencyName(r.agency_id), l.length, l.reduce((a, x) => a + x.s.balance, 0), Math.round(late * 100) / 100, Number(r.credit_limit) || 0, colRep(r.id), custody(r.id) || 0]; }) };
+  summary.rows.push(['الإجمالي', '', summary.rows.reduce((a, r) => a + r[2], 0), summary.rows.reduce((a, r) => a + r[3], 0), summary.rows.reduce((a, r) => a + r[4], 0), '', summary.rows.reduce((a, r) => a + r[6], 0), summary.rows.reduce((a, r) => a + r[7], 0)]);
   const used = new Set();
   const perRep = reps.map((r) => {
     const l = ofRep(r);
