@@ -150,7 +150,8 @@ export function demoSeed() {
     { id: 'u-younis', username: 'younis', full_name: 'محمد يونس', role: 'admin', title: 'مشرف تجزئة', scopes: [{ agency_id: 'ag-tiger', rep_type: 'retail' }], credit_limit: 0, active: true, created_at: at(110) },
     { id: 'u-aref', username: 'aref', full_name: 'أحمد عارف', role: 'admin', title: 'مشرف جملة', scopes: [{ agency_id: 'ag-tiger', rep_type: 'wholesale' }], credit_limit: 0, active: true, created_at: at(110) },
     { id: 'u-mokhtar', username: 'mokhtar', full_name: 'محمد مختار', role: 'admin', title: 'محاسب الفرع', scopes: [{ agency_id: 'ag-tiger', rep_type: 'retail' }, { agency_id: 'ag-tiger', rep_type: 'wholesale' }], perms: ['credit', 'review', 'coding'], credit_limit: 0, active: true, created_at: at(110) },
-    { id: 'u-khazna', username: 'khazna', full_name: 'موظف الخزنة', role: 'admin', title: 'موظف خزنة', scopes: [{ agency_id: 'ag-tiger', rep_type: 'retail' }, { agency_id: 'ag-tiger', rep_type: 'wholesale' }, { agency_id: 'ag-molfix', rep_type: 'retail' }, { agency_id: 'ag-molfix', rep_type: 'wholesale' }], perms: ['cash'], credit_limit: 0, active: true, created_at: at(110) },
+    { id: 'u-khazna', username: 'khazna1', full_name: 'خزنة تايجر', role: 'admin', title: 'موظف خزنة تايجر', scopes: [{ agency_id: 'ag-tiger', rep_type: 'retail' }, { agency_id: 'ag-tiger', rep_type: 'wholesale' }], perms: ['cash'], credit_limit: 0, active: true, created_at: at(110) },
+    { id: 'u-khazna2', username: 'khazna2', full_name: 'خزنة مولفيكس', role: 'admin', title: 'موظف خزنة مولفيكس', scopes: [{ agency_id: 'ag-molfix', rep_type: 'retail' }, { agency_id: 'ag-molfix', rep_type: 'wholesale' }], perms: ['cash'], credit_limit: 0, active: true, created_at: at(110) },
     { id: 'u-ezzat', username: 'ezzat', full_name: 'محمد عزت', role: 'admin', title: 'محاسب', scopes: [{ agency_id: 'ag-tiger', rep_type: 'retail' }, { agency_id: 'ag-tiger', rep_type: 'wholesale' }], perms: ['credit', 'review', 'coding'], credit_limit: 0, active: true, created_at: at(110) },
     { id: 'u-gomaa', username: 'gomaa', full_name: 'محمود جمعة', role: 'admin', title: 'محاسب', scopes: [{ agency_id: 'ag-tiger', rep_type: 'retail' }, { agency_id: 'ag-tiger', rep_type: 'wholesale' }], perms: ['credit', 'review', 'coding'], credit_limit: 0, active: true, created_at: at(110) },
     { id: 'u-ahmed', username: 'ahmed', full_name: 'أحمد عبد العزيز', role: 'rep', credit_limit: 1000000, rep_type: 'wholesale', agency_id: 'ag-tiger', active: true, created_at: at(100) },
@@ -236,7 +237,7 @@ export function demoSeed() {
       if ((rep === 'u-mahmoud' || rep === 'u-ahmed') && last) return;
       const col = Number(x.collections);
       if (rep === 'u-ahmed' && i === cl.length - 2 && col > 0) { const stuck = Math.min(col, 5000); receipts.push({ id: uid(), rep_id: rep, closing_id: x.id, cash: col - stuck, wallet: 0, note: 'باقي فودافون كاش، الليمت خلص', created_by: 'u-khazna', created_at: x.created_at }); return; }
-      receipts.push({ id: uid(), rep_id: rep, closing_id: x.id, cash: col, wallet: 0, note: '', created_by: 'u-khazna', created_at: x.created_at });
+      receipts.push({ id: uid(), rep_id: rep, closing_id: x.id, cash: col, wallet: 0, note: '', created_by: rep === 'u-mahmoud' ? 'u-khazna2' : 'u-khazna', created_at: x.created_at });
     });
   }
   const agencies = [{ id: 'ag-tiger', name: 'تايجر', created_at: at(120) }, { id: 'ag-molfix', name: 'مولفيكس', created_at: at(120) }];
@@ -244,7 +245,7 @@ export function demoSeed() {
 }
 
 export function DemoBackend() {
-  const KEY = 'alsultan-demo-v12';
+  const KEY = 'alsultan-demo-v13';
   const SKEY = 'alsultan-demo-session';
   let memSession = null;
   let db = safe(() => JSON.parse(localStorage.getItem(KEY)), null) || demoSeed();
