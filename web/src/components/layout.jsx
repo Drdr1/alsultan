@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { LayoutDashboard, Users, Store, AlertTriangle, ClipboardCheck, UserPlus, Bell, LogOut, ChevronLeft, ArrowRight, Zap, Home, Archive, Moon, Sun, ShareIcon, BellRingingIcon as BellRinging, Settings, FileText, CalendarDays, Wallet } from './icons.jsx';
+import { LayoutDashboard, Users, Store, AlertTriangle, ClipboardCheck, UserPlus, Bell, LogOut, ChevronLeft, ArrowRight, Zap, Home, Archive, Moon, Sun, ShareIcon, BellRingingIcon as BellRinging, Settings, FileText, CalendarDays, Wallet, PanelToggle } from './icons.jsx';
 import { TERM_DAYS, money, REP_TYPE, fmtDate, pendingReceipt } from '../lib/core.js';
 // a cashier with no other job lands straight on the cash office
 export const cashierOnly = (me) => me?.role === 'admin' && !me.is_owner && (me.perms || []).length === 1 && me.perms[0] === 'cash';
@@ -146,31 +146,39 @@ export function Layout({ children }) {
       trail.push(c?.name);
     }
   }
+  const [mini, setMini] = useState(() => { try { return localStorage.getItem('alsultan-sidebar') === 'mini'; } catch (e) { return false; } });
+  const toggleMini = () => setMini((m) => { try { localStorage.setItem('alsultan-sidebar', m ? 'open' : 'mini'); } catch (e) { /* storage blocked */ } return !m; });
   const title = stack.length ? trail[trail.length - 1] : (me.role === 'rep' && active === 'home' ? 'الرئيسية' : cashierOnly(me) && active === 'home' ? 'الخزنة' : TITLES[active]);
   return <div className="flex min-h-full">
     {/* sidebar */}
-    <aside className="print:!hidden sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-e bg-sidebar lg:flex">
-      <button onClick={() => nav('home')} className="flex items-center gap-3 px-5 py-5 text-start">
-        <Logo /><span><span className="block font-bold leading-tight">السلطان للتوزيع</span><span className="block text-xs text-muted-foreground">دفتر المديونيات</span></span>
+    <aside className={cn('print:!hidden sticky top-0 hidden h-screen shrink-0 flex-col overflow-hidden border-e bg-sidebar transition-[width] duration-200 lg:flex', mini ? 'w-[72px]' : 'w-64')}>
+      <button onClick={() => nav('home')} title={mini ? 'السلطان للتوزيع' : undefined} className={cn('flex items-center gap-3 py-5 text-start', mini ? 'justify-center px-0' : 'px-5')}>
+        <Logo />{!mini && <span className="whitespace-nowrap"><span className="block font-bold leading-tight">السلطان للتوزيع</span><span className="block text-xs text-muted-foreground">دفتر المديونيات</span></span>}
       </button>
       <nav className="grid gap-0.5 px-3">
-        <div className="px-3 pb-2 pt-3 text-xs font-medium text-muted-foreground">{me.role === 'admin' ? 'الإدارة' : 'المندوب'}</div>
-        {items.map(([k, I, l, n, tone]) => <button key={k} onClick={() => nav(k)} className={cn('flex h-9 items-center gap-3 rounded-md px-3 text-sm transition-colors', active === k ? 'bg-card font-medium text-foreground shadow-card ring-1 ring-border' : 'text-muted-foreground hover:bg-muted hover:text-foreground')}>
-          <I className="size-5" /><span className="flex-1 text-start">{l}</span>{n > 0 && <Badge variant={tone === 'danger' ? 'solid' : tone}>{n}</Badge>}
+        <div className={cn('px-3 pb-2 pt-3 text-xs font-medium text-muted-foreground', mini && 'invisible')}>{me.role === 'admin' ? 'الإدارة' : 'المندوب'}</div>
+        {items.map(([k, I, l, n, tone]) => <button key={k} onClick={() => nav(k)} title={mini ? l : undefined} aria-label={l} className={cn('relative flex h-9 items-center gap-3 rounded-md text-sm transition-colors', mini ? 'justify-center px-0' : 'px-3', active === k ? 'bg-card font-medium text-foreground shadow-card ring-1 ring-border' : 'text-muted-foreground hover:bg-muted hover:text-foreground')}>
+          <I className="size-5 shrink-0" />{!mini && <span className="flex-1 truncate text-start">{l}</span>}
+          {n > 0 && (mini ? <span className={cn('absolute end-2 top-1.5 size-2 rounded-full', tone === 'danger' ? 'bg-danger' : tone === 'brand' ? 'bg-brand' : 'bg-warning')} /> : <Badge variant={tone === 'danger' ? 'solid' : tone}>{n}</Badge>)}
         </button>)}
       </nav>
       <div className="mt-auto grid gap-3 p-3">
-        <div className="flex items-center gap-2 px-3 text-xs text-muted-foreground"><span className={cn('size-2 rounded-full', live === 'SUBSCRIBED' ? 'bg-success animate-pulse' : 'bg-warning')} />{live === 'SUBSCRIBED' ? 'متصل · التحديث لحظي' : 'جاري إعادة الاتصال…'}</div>
+        {mini ? <>
+          <span title={live === 'SUBSCRIBED' ? 'متصل · التحديث لحظي' : 'جاري إعادة الاتصال…'} className={cn('mx-auto size-2 rounded-full', live === 'SUBSCRIBED' ? 'bg-success animate-pulse' : 'bg-warning')} />
+          <div className="grid justify-items-center gap-2"><span title={me.full_name}><Avatar name={me.full_name.charAt(0)} tone="brand" /></span><Button variant="ghost" size="icon" onClick={signOut} title="تسجيل الخروج" aria-label="تسجيل الخروج"><LogOut /></Button></div>
+        </> : <>
+        <div className="flex items-center gap-2 whitespace-nowrap px-3 text-xs text-muted-foreground"><span className={cn('size-2 rounded-full', live === 'SUBSCRIBED' ? 'bg-success animate-pulse' : 'bg-warning')} />{live === 'SUBSCRIBED' ? 'متصل · التحديث لحظي' : 'جاري إعادة الاتصال…'}</div>
         <div className="flex items-center gap-3 rounded-lg border bg-card p-2.5 shadow-card">
           <Avatar name={me.full_name.charAt(0)} tone="brand" />
-          <div className="min-w-0 flex-1"><div className="truncate text-sm font-medium">{me.full_name}</div><div className="text-xs text-muted-foreground">{me.role === 'admin' ? (me.title || (me.is_owner ? 'مدير عام' : scopeLabel(me.scopes, agencyName) || 'مدير')) : [REP_TYPE[me.rep_type] || 'مندوب مبيعات', agencyName(me.agency_id)].filter(Boolean).join(' · ')}</div></div>
+          <div className="min-w-0 flex-1"><div className="truncate text-sm font-medium">{me.full_name}</div><div className="truncate text-xs text-muted-foreground">{me.role === 'admin' ? (me.title || (me.is_owner ? 'مدير عام' : scopeLabel(me.scopes, agencyName) || 'مدير')) : [REP_TYPE[me.rep_type] || 'مندوب مبيعات', agencyName(me.agency_id)].filter(Boolean).join(' · ')}</div></div>
           <Button variant="ghost" size="icon" onClick={signOut} title="تسجيل الخروج" aria-label="تسجيل الخروج"><LogOut /></Button>
-        </div>
+        </div></>}
       </div>
     </aside>
 
     <div className="flex min-w-0 flex-1 flex-col">
       <header className="print:hidden sticky top-0 z-30 flex h-16 items-center gap-2 sm:gap-3 border-b bg-background/85 px-4 backdrop-blur md:px-8">
+        <Button variant="ghost" size="icon" className="hidden lg:inline-flex" onClick={toggleMini} aria-label={mini ? 'فتح القائمة' : 'قفل القائمة'} title={mini ? 'فتح القائمة' : 'قفل القائمة'}><PanelToggle /></Button>
         {!stack.length && <div className="lg:hidden"><Logo className="size-8" /></div>}
         {stack.length > 0 && <Button variant="outline" size="icon" onClick={back} aria-label="رجوع"><ArrowRight /></Button>}
         <div className="min-w-0 flex-1">
