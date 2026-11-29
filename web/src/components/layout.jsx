@@ -152,9 +152,12 @@ export function Layout({ children }) {
   return <div className="flex min-h-full">
     {/* sidebar */}
     <aside className={cn('print:!hidden sticky top-0 hidden h-screen shrink-0 flex-col overflow-hidden border-e bg-sidebar transition-[width] duration-200 lg:flex', mini ? 'w-[72px]' : 'w-64')}>
-      <button onClick={() => nav('home')} title={mini ? 'السلطان للتوزيع' : undefined} className={cn('flex items-center gap-3 py-5 text-start', mini ? 'justify-center px-0' : 'px-5')}>
-        <Logo />{!mini && <span className="whitespace-nowrap"><span className="block font-bold leading-tight">السلطان للتوزيع</span><span className="block text-xs text-muted-foreground">دفتر المديونيات</span></span>}
-      </button>
+      <div className={cn('flex items-center py-5', mini ? 'flex-col gap-3 px-0' : 'gap-2 ps-5 pe-3')}>
+        <button onClick={() => nav('home')} title={mini ? 'السلطان للتوزيع' : undefined} className="flex min-w-0 flex-1 items-center gap-3 text-start">
+          <Logo />{!mini && <span className="min-w-0 whitespace-nowrap"><span className="block font-bold leading-tight">السلطان للتوزيع</span><span className="block text-xs text-muted-foreground">دفتر المديونيات</span></span>}
+        </button>
+        <Button variant="ghost" size="icon" className="shrink-0 text-muted-foreground" onClick={toggleMini} aria-label={mini ? 'فتح القائمة' : 'قفل القائمة'} title={mini ? 'فتح القائمة' : 'قفل القائمة'}><PanelToggle /></Button>
+      </div>
       <nav className="grid gap-0.5 px-3">
         <div className={cn('px-3 pb-2 pt-3 text-xs font-medium text-muted-foreground', mini && 'invisible')}>{me.role === 'admin' ? 'الإدارة' : 'المندوب'}</div>
         {items.map(([k, I, l, n, tone]) => <button key={k} onClick={() => nav(k)} title={mini ? l : undefined} aria-label={l} className={cn('relative flex h-9 items-center gap-3 rounded-md text-sm transition-colors', mini ? 'justify-center px-0' : 'px-3', active === k ? 'bg-card font-medium text-foreground shadow-card ring-1 ring-border' : 'text-muted-foreground hover:bg-muted hover:text-foreground')}>
@@ -178,7 +181,6 @@ export function Layout({ children }) {
 
     <div className="flex min-w-0 flex-1 flex-col">
       <header className="print:hidden sticky top-0 z-30 flex h-16 items-center gap-2 sm:gap-3 border-b bg-background/85 px-4 backdrop-blur md:px-8">
-        <Button variant="ghost" size="icon" className="hidden lg:inline-flex" onClick={toggleMini} aria-label={mini ? 'فتح القائمة' : 'قفل القائمة'} title={mini ? 'فتح القائمة' : 'قفل القائمة'}><PanelToggle /></Button>
         {!stack.length && <div className="lg:hidden"><Logo className="size-8" /></div>}
         {stack.length > 0 && <Button variant="outline" size="icon" onClick={back} aria-label="رجوع"><ArrowRight /></Button>}
         <div className="min-w-0 flex-1">
