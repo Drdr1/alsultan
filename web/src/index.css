@@ -52,8 +52,8 @@
 
 html, body, #root { height: 100%; }
 body { @apply bg-background text-foreground font-sans antialiased; font-size: 0.9375rem; direction: rtl; }
-/* Desktop only: everything (text + spacing, all in rem) a bit larger. Phones keep 16px. */
-@media (min-width: 1024px) { html { font-size: 18px; } }
+/* Desktop only: everything (text + spacing, all in rem) a bit larger (18px felt big, DR 2026-11-29). Phones keep 16px. */
+@media (min-width: 1024px) { html { font-size: 17px; } }
 * { @apply border-border; }
 .tnum { font-variant-numeric: tabular-nums; }
 :focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
