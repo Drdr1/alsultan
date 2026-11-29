@@ -244,18 +244,25 @@ export function demoSeed() {
       receipts.push({ id: uid(), rep_id: rep, closing_id: x.id, cash: col, wallet: 0, note: '', created_by: rep === 'u-mahmoud' ? 'u-khazna2' : 'u-khazna', created_at: x.created_at });
     });
   }
-  // last night each cashier closed his shift (the report went to the owners)
-  const cash_closings = ['ag-tiger', 'ag-molfix'].map((ag) => {
-    const from = new Date(at(2, 23)).getTime(), to = new Date(at(1, 23)).getTime();
-    const sh = cashSheet({ reps: profiles.filter((p) => p.role === 'rep' && p.agency_id === ag), closings, receipts, from, to });
-    return { id: uid(), day: dayKey(at(1, 23)), agency_id: ag, from_at: at(2, 23), collections: sh.col, before: sh.before, cash: sh.cash, wallet: sh.wallet, custody: sh.custody, rows: sh.rows, note: '', created_by: ag === 'ag-tiger' ? 'u-khazna' : 'u-khazna2', created_at: at(1, 23) };
-  });
+  // the cash office closed a shift every evening there were receipts (the report went to the owners)
+  const cash_closings = [];
+  for (const ag of ['ag-tiger', 'ag-molfix']) {
+    const agReps = profiles.filter((p) => p.role === 'rep' && p.agency_id === ag);
+    let from = new Date(at(31, 23)).getTime(), fromAt = null;
+    for (let d = 30; d >= 1; d--) {
+      const to = new Date(at(d, 23)).getTime();
+      const sh = cashSheet({ reps: agReps, closings, receipts, from, to });
+      if (!sh.n) continue;
+      cash_closings.push({ id: uid(), day: dayKey(at(d, 23)), agency_id: ag, from_at: fromAt, collections: sh.col, before: sh.before, cash: sh.cash, wallet: sh.wallet, custody: sh.custody, rows: sh.rows, note: '', created_by: ag === 'ag-tiger' ? 'u-khazna' : 'u-khazna2', created_at: at(d, 23) });
+      from = to; fromAt = at(d, 23);
+    }
+  }
   const agencies = [{ id: 'ag-tiger', name: 'تايجر', created_at: at(120) }, { id: 'ag-molfix', name: 'مولفيكس', created_at: at(120) }];
   return { v: 1, agencies, profiles, passwords, customers, transactions, closings, receipts, cash_closings };
 }
 
 export function DemoBackend() {
-  const KEY = 'alsultan-demo-v14';
+  const KEY = 'alsultan-demo-v15';
   const SKEY = 'alsultan-demo-session';
   let memSession = null;
   let db = safe(() => JSON.parse(localStorage.getItem(KEY)), null) || demoSeed();

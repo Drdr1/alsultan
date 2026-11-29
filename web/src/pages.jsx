@@ -597,9 +597,8 @@ export function ReportPage() {
     const sum = (k) => td.filter((t) => t.kind === k).reduce((a, t) => a + Number(t.amount), 0);
     const cls = (data.closings || []).filter((x) => x.rep_id === r.id && x.day === day);
     const closing = cls.length ? { ...cls[cls.length - 1], remitted: cls.reduce((a, x) => a + Number(x.remitted), 0) } : null;
-    // cash office: what it got for that day's closings, plus leftovers it collected that day
-    const rcs = data.receipts || [];
-    const got = cls.reduce((a, x) => a + receivedOf(rcs, x.id), 0) + rcs.filter((x) => x.rep_id === r.id && !x.closing_id && dayKey(x.created_at) === day).reduce((a, x) => a + Number(x.cash) + Number(x.wallet), 0);
+        const rcs = data.receipts || [];
+    const got = rcs.filter((x) => x.rep_id === r.id && dayKey(x.created_at) === day).reduce((a, x) => a + Number(x.cash) + Number(x.wallet), 0); // what the cash office got from him that day
     const waitCash = cls.some((x) => !rcs.some((y) => y.closing_id === x.id));
     const asOf = (x) => new Date(x.created_at).getTime() < end;
     const custody = custodyOf(data.closings.filter(asOf), rcs.filter(asOf), r.id);
