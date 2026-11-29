@@ -19,13 +19,19 @@ const Greeting = ({ name, children }) => {
 };
 
 /* ================= rep ================= */
+// custody card: what the rep collected and still hasn't handed to the cash office
+function CustodyCard({ repId, mine }) {
+  const { data } = useApp();
+  const amt = custodyOf(data.closings, data.receipts, repId);
+  const last = (data.receipts || []).filter((x) => x.rep_id === repId && x.note).slice(-1)[0];
+  return <StatCard icon={Wallet} label={mine ? 'عهدة عليك' : 'عهدة مستحقة'} value={money(amt)} sub={amt > 0.009 ? (last?.note || 'لسه متسلمتش للخزنة') : 'مفيش'} tone={amt > 0.009 ? 'danger' : 'default'} />;
+}
 export function RepHome() {
   const { me, data, summaryOf, nav, stats } = useApp();
   const open = useDialogs();
   const sum = summaryOf(me);
   const today = useToday();
   const late = today.day && today.day < dayKey();
-  const custody = custodyOf(data.closings, data.receipts, me.id);
   const overdue = sum.customers.filter((c) => stats.get(c.id).overdue).length;
   return <>
     <Greeting name={me.full_name}>
@@ -51,7 +57,6 @@ export function RepHome() {
       </div>
       <Button variant={late ? 'danger' : 'outline'} className="max-sm:w-full" disabled={!today.count} onClick={() => open({ type: 'close-day' })}><Lock />تقفيل اليوم</Button>
     </div>}
-    {custody > 0.009 && <div className="flex flex-wrap items-center gap-3 rounded-lg border border-danger/30 bg-danger-soft p-4 text-sm"><Wallet className="size-5 text-danger" /><span className="flex-1 font-medium">عهدة عندك لسه متسلمتش للخزنة</span><span className="tnum text-lg font-bold text-danger">{money(custody)} ج.م</span></div>}
     {sum.over && <div role="alert" className="flex items-start gap-3 rounded-lg border border-danger/30 bg-danger-soft p-4">
       <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-danger text-white"><Lock className="size-4" /></span>
       <div><div className="font-semibold text-danger">تم إيقاف البيع الآجل</div><p className="mt-0.5 text-sm text-foreground/80">عديت الحد بـ {money(sum.total - sum.limit)} ج.م. التحصيل متاح.</p></div>
@@ -60,7 +65,7 @@ export function RepHome() {
       <StatCard icon={TrendingDown} label="تحصيل الشهر" value={money(sum.month)} sub={monthLabel(monthKey(Date.now()))} tone="success" />
       <StatCard icon={Store} label="العملاء" value={sum.customers.length} sub="عميل مسجل" />
       <StatCard icon={AlertTriangle} label="عملاء متأخرين" value={overdue} sub={`تجاوزوا ${TERM_DAYS} يوم`} tone={overdue ? 'danger' : 'default'} />
-      <StatCard icon={Clock} label="مدة الأجل" value={`${TERM_DAYS} يوم`} sub="من تاريخ الفاتورة" />
+      <CustodyCard repId={me.id} mine />
     </div>
     <div className="grid gap-6 xl:grid-cols-5">
       <div className="xl:col-span-2"><CreditCard sum={sum} /></div>
@@ -286,13 +291,13 @@ export function RepDetail({ id }) {
   const s = summaryOf(r);
   return <>
     <div className="flex flex-wrap gap-2 print:hidden [&>*]:max-sm:flex-1"><Button variant="outline" onClick={kashf}><Download />كشف المديونية Excel</Button><Button variant="outline" onClick={() => window.print()}><FileText />طباعة</Button></div>
-    <div className="grid grid-cols-2 gap-3 md:gap-4 min-[1400px]:grid-cols-4">
+    <div className="grid grid-cols-2 gap-3 md:gap-4 lg:grid-cols-3 min-[1400px]:grid-cols-5 [&>*:last-child]:max-lg:col-span-2">
       <StatCard icon={TrendingDown} label="تحصيل الشهر" value={money(s.month)} sub={monthLabel(monthKey(Date.now()))} tone="success" />
       <StatCard icon={Store} label="العملاء" value={s.customers.length} />
       <StatCard icon={AlertTriangle} label="عملاء متأخرين" value={s.overdue} tone={s.overdue ? 'danger' : 'default'} />
       <StatCard icon={ShieldCheck} label="حالة الحساب" value={s.over ? 'موقوف' : 'نشط'} sub={s.over ? 'تجاوز حد الائتمان' : 'داخل الحد'} tone={s.over ? 'danger' : 'success'} />
+      <CustodyCard repId={r.id} />
     </div>
-    {custodyOf(data.closings, data.receipts, r.id) > 0.009 && <div className="flex flex-wrap items-center gap-3 rounded-lg border border-danger/30 bg-danger-soft p-4 text-sm"><Wallet className="size-5 text-danger" /><span className="flex-1">عهدة عند المندوب لسه مسلمهاش للخزنة</span><span className="tnum text-lg font-bold text-danger">{money(custodyOf(data.closings, data.receipts, r.id))} ج.م</span></div>}
     <div className="grid gap-6 xl:grid-cols-5">
       <div className="xl:col-span-2"><CreditCard sum={s} title={`${r.full_name} · ${REP_TYPE[r.rep_type] || 'مندوب'}${agencyName(r.agency_id) ? ' · ' + agencyName(r.agency_id) : ''}`}>
         <form onSubmit={submit} className="mt-5 grid gap-2 border-t pt-4">
