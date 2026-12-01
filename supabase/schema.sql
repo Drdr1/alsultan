@@ -295,6 +295,7 @@ create table if not exists public.transactions (
 alter table public.transactions drop constraint if exists transactions_kind_check;
 alter table public.transactions add constraint transactions_kind_check check (kind in ('opening','invoice','collection','return','correction'));
 alter table public.transactions add column if not exists invoice_no text;
+create index if not exists transactions_invoice_no_idx on public.transactions(invoice_no) where kind = 'invoice';
 create index if not exists tx_customer_idx on public.transactions(customer_id, occurred_at);
 create index if not exists tx_rep_idx on public.transactions(rep_id, occurred_at);
 
@@ -334,6 +335,13 @@ begin
   if new.kind = 'invoice' then
     if coalesce(trim(new.invoice_no), '') = '' then raise exception 'اكتب رقم الفاتورة'; end if;
     new.invoice_no := trim(new.invoice_no);
+    -- the same invoice number can't be entered twice in one agency (double tap, or two reps typing the same paper)
+    perform pg_advisory_xact_lock(hashtext('inv:' || coalesce((select agency_id::text from public.profiles where id = cust.rep_id), '') || ':' || new.invoice_no));
+    if exists (select 1 from public.transactions t join public.profiles r on r.id = t.rep_id
+               where t.kind = 'invoice' and t.invoice_no = new.invoice_no and t.status <> 'rejected'
+                 and r.agency_id is not distinct from (select agency_id from public.profiles where id = cust.rep_id)) then
+      raise exception 'رقم الفاتورة % متسجل قبل كده', new.invoice_no;
+    end if;
   else
     new.invoice_no := null;
   end if;

@@ -45,7 +45,7 @@ export function RepHome() {
     {!today.count && today.last ? <div className="flex flex-wrap items-center gap-3 rounded-lg border bg-muted/40 p-4">
       <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-foreground text-background"><Lock className="size-4" /></span>
       <div className="min-w-0 flex-[1_1_240px] text-sm"><div className="font-semibold">آخر تقفيل {new Intl.DateTimeFormat('ar-EG-u-nu-latn', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(today.last.created_at))}</div>
-        <div className="mt-0.5 text-muted-foreground">تحصيل <span className="tnum font-medium text-foreground">{money(today.last.collections)}</span> ج.م · {(data.receipts || []).some((x) => x.closing_id === today.last.id) ? <span className="font-medium text-success">الخزنة استلمت {money(receivedOf(data.receipts, today.last.id))}</span> : <span className="font-medium text-warning">مستني الخزنة</span>}</div></div>
+        <div className="mt-0.5 text-muted-foreground">تحصيل <span className="tnum font-medium text-foreground">{money(today.last.collections)}</span> ج.م · {Number(today.last.collections) <= 0.009 ? <span className="font-medium text-muted-foreground">مفيش تسليم</span> : (data.receipts || []).some((x) => x.closing_id === today.last.id) ? <span className="font-medium text-success">الخزنة استلمت {money(receivedOf(data.receipts, today.last.id))}</span> : <span className="font-medium text-warning">مستني الخزنة</span>}</div></div>
     </div> : <div className={cn('flex flex-wrap items-center gap-3 rounded-lg border p-4', late && 'border-warning/40 bg-warning-soft')}>
       <div className="min-w-0 flex-[1_1_260px]">
         {late && <div className="mb-2 text-sm font-semibold text-warning">يوم {fmtDate(today.day + 'T12:00:00')} لسه مفتوح</div>}
@@ -599,7 +599,7 @@ export function ReportPage() {
     const closing = cls.length ? { ...cls[cls.length - 1], remitted: cls.reduce((a, x) => a + Number(x.remitted), 0) } : null;
         const rcs = data.receipts || [];
     const got = rcs.filter((x) => x.rep_id === r.id && dayKey(x.created_at) === day).reduce((a, x) => a + Number(x.cash) + Number(x.wallet), 0); // what the cash office got from him that day
-    const waitCash = cls.some((x) => !rcs.some((y) => y.closing_id === x.id));
+    const waitCash = cls.some((x) => Number(x.collections) > 0.009 && !rcs.some((y) => y.closing_id === x.id));
     const asOf = (x) => new Date(x.created_at).getTime() < end;
     const custody = custodyOf(data.closings.filter(asOf), rcs.filter(asOf), r.id);
     const limit = Number(r.credit_limit) || 0;

@@ -54,7 +54,8 @@ export function cashSheet({ reps, closings, receipts, from = 0, to = Infinity })
   return { rows, col: sum('col'), before: sum('before'), cash: sum('cash'), wallet: sum('wallet'), got: sum('got'), custody: sum('custody'), n: sum('n') };
 }
 export const lastCashClosing = (cashClosings, agencyId) => (cashClosings || []).filter((x) => x.agency_id === agencyId).sort((a, b) => new Date(b.created_at) - new Date(a.created_at))[0];
-export const pendingReceipt = (closings, receipts, repId) => (closings || []).filter((x) => (!repId || x.rep_id === repId) && !(receipts || []).some((r) => r.closing_id === x.id));
+// a closing with no collections has nothing to hand in, so it never waits for the cashier
+export const pendingReceipt = (closings, receipts, repId) => (closings || []).filter((x) => (!repId || x.rep_id === repId) && Number(x.collections) > 0.009 && !(receipts || []).some((r) => r.closing_id === x.id));
 export const dayKey = (d = Date.now()) => { const x = new Date(d); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; };
 // A rep's day has no fixed hours: it stays open until he closes it, and the next day starts right after.
 const ms = (x) => new Date(x).getTime();
@@ -316,6 +317,10 @@ export function DemoBackend() {
       if (amount > bal + 0.001) throw new Error(`المبلغ (${money(amount)}) أكبر من مديونية العميل (${money(bal)})`);
     }
     if (input.kind === 'invoice') {
+      const no = String(input.invoice_no || '').trim();
+      if (!no) throw new Error('اكتب رقم الفاتورة');
+      const agOf = (rid) => db.profiles.find((p) => p.id === rid)?.agency_id;
+      if (db.transactions.some((t) => t.kind === 'invoice' && String(t.invoice_no || '') === no && t.status !== 'rejected' && agOf(t.rep_id) === agOf(cust.rep_id))) throw new Error(`رقم الفاتورة ${no} متسجل قبل كده`);
       const rep = db.profiles.find((p) => p.id === cust.rep_id);
       const bal = balOf((t) => t.rep_id === cust.rep_id);
       if (bal + amount > Number(rep.credit_limit)) throw new Error(`مرفوض: المديونية هتبقى ${money(bal + amount)} وحد الائتمان ${money(rep.credit_limit)}`);
@@ -555,8 +560,9 @@ export async function SupabaseBackend() {
       const row = { customer_id: t.customer_id, rep_id: t.rep_id, kind: t.kind, amount: t.amount, note: t.note || null, corrects_id: t.corrects_id || null, invoice_no: t.invoice_no || null };
       const { data, error } = await sb.from('transactions').insert(row).select().single(); fail(error); return done(data);
     },
-    async reviewTransaction(id, approve) { const { error } = await sb.from('transactions').update({ status: approve ? 'approved' : 'rejected' }).eq('id', id); fail(error); changed(); },
-    async updateProfile(id, patch) { const { error } = await sb.from('profiles').update(patch).eq('id', id); fail(error); changed(); },
+    // an update that RLS filters out returns no error and no rows: say so instead of showing "saved"
+    async reviewTransaction(id, approve) { const { data, error } = await sb.from('transactions').update({ status: approve ? 'approved' : 'rejected' }).eq('id', id).select('id'); fail(error); if (!data?.length) throw new Error('مش مسموحلك'); changed(); },
+    async updateProfile(id, patch) { const { data, error } = await sb.from('profiles').update(patch).eq('id', id).select('id'); fail(error); if (!data?.length) throw new Error('مش مسموحلك'); changed(); },
     async listAgencies() { const { data, error } = await sb.from('agencies').select('id,name').order('name'); fail(error); return data; },
     async addAgency(name) { const { data, error } = await sb.from('agencies').insert({ name: String(name || '').trim() }).select().single(); fail(error); return done(data); },
     onChange(cb) {
