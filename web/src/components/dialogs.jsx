@@ -155,7 +155,7 @@ function AddCustomerDialog({ onClose }) {
       <PhotoPicker value={photo} onChange={setPhoto} required={settings.photo_required} />
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="الرصيد الحالي (عليه كام)"><MoneyInput name="opening" placeholder="0" className="text-end" /></Field>
-        <Field label="تاريخ أقدم فاتورة مفتوحة"><Input name="opening_date" type="date" defaultValue={today} min={minD} max={today} /></Field>
+        <Field label="تاريخ أقدم فاتورة مفتوحة"><div className="min-w-0 overflow-hidden rounded-md"><Input name="opening_date" type="date" defaultValue={today} min={minD} max={today} /></div></Field>
       </div>
       {dupPhone && <p className="rounded-md bg-danger-soft px-3 py-2 text-[0.875rem] font-medium text-danger">الرقم ده متسجل لـ "{dupPhone.name}"</p>}
       {dup && <p className="rounded-md bg-warning-soft px-3 py-2 text-[0.875rem] text-warning">تنبيه: فيه عميل مسجل باسم "{dup.name}"{dup.phone ? ` (${dup.phone})` : ''}</p>}

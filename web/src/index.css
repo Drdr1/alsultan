@@ -63,3 +63,7 @@ body { @apply bg-background text-foreground font-sans antialiased; font-size: 0.
 
 .grid > * { min-width: 0; }
 html, body { overflow-x: clip; }
+
+/* iOS Safari gives date inputs a fixed intrinsic width that spills out of narrow forms */
+:where(input[type='date']) { -webkit-appearance: none; appearance: none; min-width: 0; max-width: 100%; }
+input[type='date']::-webkit-date-and-time-value { text-align: start; }
