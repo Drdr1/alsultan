@@ -143,8 +143,8 @@ export function ToastProvider({ children }) {
   }, []);
   const Icon = { ok: CheckCircle2, err: AlertCircle, live: Radio };
   return <ToastCtx.Provider value={push}>{children}
-    {createPortal(<div dir="rtl" className="pointer-events-none fixed bottom-4 start-4 z-[60] grid w-[min(380px,calc(100vw-32px))] gap-2 max-md:bottom-20" aria-live="polite">
-      {items.map((t) => { const I = Icon[t.kind] || CheckCircle2; return <div key={t.id} className="flex items-start gap-3 rounded-lg border bg-card p-3.5 text-sm shadow-pop animate-in">
+    {createPortal(<div dir="rtl" className="pointer-events-none fixed bottom-4 start-4 z-[70] grid w-[min(380px,calc(100vw-32px))] gap-2 max-md:inset-x-4 max-md:bottom-auto max-md:top-[calc(env(safe-area-inset-top)+0.75rem)] max-md:w-auto" aria-live="polite">
+      {items.map((t) => { const I = Icon[t.kind] || CheckCircle2; return <div key={t.id} className={cn('flex items-start gap-3 rounded-lg border p-3.5 text-sm font-medium shadow-pop animate-in', t.kind === 'err' ? 'border-danger/40 bg-danger-soft' : t.kind === 'live' ? 'bg-card' : 'border-success/40 bg-success-soft')}>
         <I className={cn('mt-0.5 size-4 shrink-0', t.kind === 'err' ? 'text-danger' : t.kind === 'live' ? 'text-brand' : 'text-success')} /><span>{t.text}</span></div>; })}
     </div>, document.body)}
   </ToastCtx.Provider>;
