@@ -82,7 +82,7 @@ export const unclosedDay = (closings, txs, repId, now = Date.now()) => { const d
 export const normPhone = (p) => { let d = String(p || '').replace(/[٠-٩]/g, (x) => '٠١٢٣٤٥٦٧٨٩'.indexOf(x)).replace(/\D/g, ''); if (d.startsWith('0020')) d = d.slice(4); if (d.startsWith('20') && d.length === 12) d = d.slice(2); if (d.length === 10 && d[0] === '1') d = '0' + d; return d; };
 // Everything a new customer needs before he can be coded (activated).
 // owner switches (app_settings): coding and shop photo start off (Sayed 2026-12-01), turned on later from settings
-export const SETTINGS_DEFAULT = { coding_required: false, photo_required: false };
+export const SETTINGS_DEFAULT = { coding_required: false, photo_required: false, invoice_no_required: false };
 export const settingsOf = (rows) => ({ ...SETTINGS_DEFAULT, ...Object.fromEntries((rows || []).map((r) => [r.key, r.value === true || r.value === 'true'])) });
 export const missingFor = (c, st = SETTINGS_DEFAULT) => [!c.name && 'اسم المحل', !c.owner_name && 'اسم صاحب المحل', !c.phone && 'التليفون', !c.location && 'العنوان', st.photo_required && !c.photo && 'صورة المحل'].filter(Boolean);
 export const dueOf = (t) => new Date(t.occurred_at).getTime() + (TERM_DAYS - 1) * DAY; // last day of the term for an invoice
@@ -271,7 +271,7 @@ export function DemoBackend() {
   const SKEY = 'alsultan-demo-session';
   let memSession = null;
   let db = safe(() => JSON.parse(localStorage.getItem(KEY)), null) || demoSeed();
-  const demoSettings = () => db.app_settings || (db.app_settings = Object.entries(SETTINGS_DEFAULT).map(([key, value]) => ({ key, value })));
+  const demoSettings = () => { db.app_settings ||= []; for (const [key, value] of Object.entries(SETTINGS_DEFAULT)) if (!db.app_settings.some((x) => x.key === key)) db.app_settings.push({ key, value }); return db.app_settings; };
   db.closings ||= []; db.receipts ||= []; db.cash_closings ||= [];
   const persist = () => safe(() => localStorage.setItem(KEY, JSON.stringify(db)));
   persist();
@@ -322,9 +322,9 @@ export function DemoBackend() {
     }
     if (input.kind === 'invoice') {
       const no = String(input.invoice_no || '').trim();
-      if (!no) throw new Error('اكتب رقم الفاتورة');
+      if (!no && settingsOf(demoSettings()).invoice_no_required) throw new Error('اكتب رقم الفاتورة');
       const agOf = (rid) => db.profiles.find((p) => p.id === rid)?.agency_id;
-      if (db.transactions.some((t) => t.kind === 'invoice' && String(t.invoice_no || '') === no && t.status !== 'rejected' && agOf(t.rep_id) === agOf(cust.rep_id))) throw new Error(`رقم الفاتورة ${no} متسجل قبل كده`);
+      if (no && db.transactions.some((t) => t.kind === 'invoice' && String(t.invoice_no || '') === no && t.status !== 'rejected' && agOf(t.rep_id) === agOf(cust.rep_id))) throw new Error(`رقم الفاتورة ${no} متسجل قبل كده`);
       const rep = db.profiles.find((p) => p.id === cust.rep_id);
       const bal = balOf((t) => t.rep_id === cust.rep_id);
       if (bal + amount > Number(rep.credit_limit)) throw new Error(`مرفوض: المديونية هتبقى ${money(bal + amount)} وحد الائتمان ${money(rep.credit_limit)}`);

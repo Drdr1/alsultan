@@ -68,7 +68,7 @@ function CollectDialog({ id, onClose }) {
 }
 
 function InvoiceDialog({ id, onClose }) {
-  const { api, data, stats, toast, me, summaryOf } = useApp();
+  const { api, data, stats, toast, me, summaryOf, settings } = useApp();
   const sum = summaryOf(me);
   const mine = data.customers.filter((c) => c.rep_id === me.id && c.status !== 'pending').sort((a, b) => a.name.localeCompare(b.name, 'ar'));
   const [cid, setCid] = useState(id || '');
@@ -78,7 +78,7 @@ function InvoiceDialog({ id, onClose }) {
     const amount = parseAmount(fd.get('amount'));
     if (!(amount > 0)) throw new Error('اكتب المبلغ بالأرقام');
     if (sum.total + amount > sum.limit) throw new Error(`مرفوض: المديونية هتبقى ${money(sum.total + amount)} وحد الائتمان ${money(sum.limit)}`);
-    const no = String(fd.get('invoice_no') || '').trim(); if (!no) throw new Error('اكتب رقم الفاتورة');
+    const no = String(fd.get('invoice_no') || '').trim(); if (!no && settings.invoice_no_required) throw new Error('اكتب رقم الفاتورة');
     await api.addTransaction({ customer_id: c.id, rep_id: c.rep_id, kind: 'invoice', amount, invoice_no: no, note: fd.get('note') });
     toast(`تم تسجيل فاتورة ${money(amount)} ج.م على ${c.name}`);
   }, onClose);
@@ -88,10 +88,10 @@ function InvoiceDialog({ id, onClose }) {
       <Context label="المتاح قبل الحد" value={Math.max(0, sum.limit - sum.total)} tone="text-success" />
       <Field label="قيمة الفاتورة"><AmountInput /></Field>
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="رقم الفاتورة"><Input name="invoice_no" inputMode="numeric" dir="ltr" placeholder="1543" required /></Field>
+        <Field label={settings.invoice_no_required ? 'رقم الفاتورة' : 'رقم الفاتورة (اختياري)'}><Input name="invoice_no" inputMode="numeric" dir="ltr" required={settings.invoice_no_required} /></Field>
         <Field label="ملاحظة (اختياري)"><Input name="note" /></Field>
       </div>
-      <div className="flex items-center gap-2 rounded-md bg-brand-soft px-3 py-2.5 text-[0.875rem] text-brand"><CalendarClock className="size-4" />تاريخ الاستحقاق: {fmtDate(Date.now() + (TERM_DAYS - 1) * DAY)} (بعد {TERM_DAYS} يوم)</div>
+      <div className="flex items-center gap-2 rounded-md bg-brand-soft px-3 py-2.5 text-[0.875rem] text-brand"><CalendarClock className="size-4" />تاريخ الاستحقاق: {fmtDate(Date.now() + (TERM_DAYS - 1) * DAY)}</div>
       <FormError>{error}</FormError>
       <div className="flex gap-2"><Button type="submit" className="flex-1" size="lg" disabled={busy}>تسجيل الفاتورة</Button><Button type="button" variant="outline" size="lg" onClick={onClose}>إلغاء</Button></div>
     </form>

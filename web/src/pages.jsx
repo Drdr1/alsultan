@@ -630,8 +630,8 @@ function RulesCard() {
     </button>
   </label>;
   return <Card data-rules>
-    <CardHeader><div><CardTitle>قواعد العملاء الجدد</CardTitle></div></CardHeader>
-    <CardContent className="grid gap-2 sm:grid-cols-2">{row('coding_required', 'التكويد إجباري')}{row('photo_required', 'صورة المحل إجباري')}</CardContent>
+    <CardHeader><div><CardTitle>قواعد التسجيل</CardTitle></div></CardHeader>
+    <CardContent className="grid gap-2 sm:grid-cols-2">{row('coding_required', 'التكويد إجباري')}{row('photo_required', 'صورة المحل إجباري')}{row('invoice_no_required', 'رقم الفاتورة إجباري')}</CardContent>
   </Card>;
 }
 

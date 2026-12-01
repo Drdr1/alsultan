@@ -333,8 +333,17 @@ begin
     raise exception 'التصحيح والمرتجعات محتاجين صلاحية';
   end if;
   if new.kind = 'invoice' then
-    if coalesce(trim(new.invoice_no), '') = '' then raise exception 'اكتب رقم الفاتورة'; end if;
-    new.invoice_no := trim(new.invoice_no);
+    new.invoice_no := nullif(trim(coalesce(new.invoice_no, '')), '');
+    if new.invoice_no is null and public.setting_on('invoice_no_required') then raise exception 'اكتب رقم الفاتورة'; end if;
+    if new.invoice_no is null then -- no number to catch a double tap: same invoice from the same person within 15 seconds
+      perform pg_advisory_xact_lock(hashtext('inv-nonum:' || new.customer_id::text));
+      if exists (select 1 from public.transactions t where t.customer_id = new.customer_id and t.kind = 'invoice' and t.invoice_no is null
+                 and t.amount = new.amount and t.created_by = auth.uid() and t.created_at > now() - interval '15 seconds') then
+        raise exception 'الفاتورة دي اتسجلت خلاص';
+      end if;
+    end if;
+  end if;
+  if new.kind = 'invoice' and new.invoice_no is not null then
     -- the same invoice number can't be entered twice in one agency (double tap, or two reps typing the same paper)
     perform pg_advisory_xact_lock(hashtext('inv:' || coalesce((select agency_id::text from public.profiles where id = cust.rep_id), '') || ':' || new.invoice_no));
     if exists (select 1 from public.transactions t join public.profiles r on r.id = t.rep_id
@@ -342,7 +351,7 @@ begin
                  and r.agency_id is not distinct from (select agency_id from public.profiles where id = cust.rep_id)) then
       raise exception 'رقم الفاتورة % متسجل قبل كده', new.invoice_no;
     end if;
-  else
+  elsif new.kind <> 'invoice' then
     new.invoice_no := null;
   end if;
 
@@ -472,7 +481,7 @@ create trigger closings_no_delete before delete on public.day_closings for each 
 create table if not exists public.app_settings (
   key text primary key, value jsonb not null, updated_at timestamptz not null default now(), updated_by uuid
 );
-insert into public.app_settings (key, value) values ('coding_required', 'false'), ('photo_required', 'false') on conflict (key) do nothing;
+insert into public.app_settings (key, value) values ('coding_required', 'false'), ('photo_required', 'false'), ('invoice_no_required', 'false') on conflict (key) do nothing;
 alter table public.app_settings enable row level security;
 drop policy if exists app_settings_select on public.app_settings;
 create policy app_settings_select on public.app_settings for select to authenticated using (true);
