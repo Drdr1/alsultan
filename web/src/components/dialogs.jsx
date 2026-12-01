@@ -1,6 +1,6 @@
 import { createContext, useContext, useState } from 'react';
 import { CalendarClock, Camera } from './icons.jsx';
-import { normPhone, money, parseAmount, fmtDate, TERM_DAYS, DAY, openDay } from '../lib/core.js';
+import { normPhone, money, parseAmount, fmtDate, TERM_DAYS, DAY, openDay, PHOTO_REQUIRED } from '../lib/core.js';
 import { useApp } from '../lib/store.jsx';
 import { Dialog, Button, Input, MoneyInput, Select, Textarea, Field, FormError, useSubmit, Segmented, cn } from './ui.jsx';
 
@@ -112,7 +112,7 @@ async function shrink(file, max = 900) {
 function PhotoPicker({ value, onChange }) {
   const [err, setErr] = useState('');
   const pick = async (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (!f) return; try { setErr(''); onChange(await shrink(f)); } catch { setErr('الصورة مش واضحة، جرّب تاني'); } };
-  return <div className="grid gap-1.5 text-[0.875rem] font-medium">صورة المحل
+  return <div className="grid gap-1.5 text-[0.875rem] font-medium">{PHOTO_REQUIRED ? 'صورة المحل' : 'صورة المحل (اختياري)'}
     <label className={cn('relative flex cursor-pointer items-center justify-center overflow-hidden rounded-md border border-dashed bg-muted/40 text-sm text-muted-foreground hover:bg-muted', value ? 'h-40' : 'h-24')}>
       {value ? <img src={value} alt="صورة المحل" className="size-full object-cover" /> : <span className="inline-flex items-center gap-2"><Camera className="size-5" />صوّر المحل</span>}
       {value && <span className="absolute bottom-2 end-2 rounded bg-black/60 px-2 py-1 text-xs text-white">تغيير</span>}
@@ -135,7 +135,7 @@ function AddCustomerDialog({ onClose }) {
     if (!String(fd.get('phone') || '').trim()) throw new Error('اكتب رقم التليفون');
     if (dupPhone) throw new Error('رقم التليفون ده متسجل لعميل تاني');
     if (!String(fd.get('location') || '').trim()) throw new Error('اكتب العنوان');
-    if (!photo) throw new Error('صوّر المحل');
+    if (PHOTO_REQUIRED && !photo) throw new Error('صوّر المحل');
     const opening = fd.get('opening') ? parseAmount(fd.get('opening')) : 0;
     if (!(opening >= 0)) throw new Error('الرصيد لازم يكون رقم');
     const d = fd.get('opening_date');

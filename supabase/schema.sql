@@ -473,8 +473,9 @@ language sql immutable as $$
     case when coalesce(trim(c.name), '') = '' then 'اسم المحل' end,
     case when coalesce(trim(c.owner_name), '') = '' then 'اسم صاحب المحل' end,
     case when coalesce(trim(c.phone), '') = '' then 'التليفون' end,
-    case when coalesce(trim(c.location), '') = '' then 'العنوان' end,
-    case when coalesce(c.photo, '') = '' then 'صورة المحل' end), '')
+    case when coalesce(trim(c.location), '') = '' then 'العنوان' end), '')
+  -- shop photo optional for the first months (Sayed 2026-12-01). To require it again add:
+  --   case when coalesce(c.photo, '') = '' then 'صورة المحل' end
 $$;
 
 -- One phone number = one customer (compared by digits; +20 / 0020 means 0).
