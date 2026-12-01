@@ -345,11 +345,11 @@ export function CustomerPage({ id }) {
   const waiting = c.status === 'pending';
   const locked = waiting;
   return <>
-    <Card className={cn(s.overdue && 'border-danger/40')}>
+    <Card>
       <div className="flex flex-wrap items-center gap-3 p-4 sm:gap-4 sm:p-5">
-        <Avatar name={initials(c.name)} tone={s.overdue ? 'danger' : 'brand'} size="lg" className="max-sm:size-11 max-sm:text-base" />
+        <Avatar name={initials(c.name)} tone="brand" size="lg" className="max-sm:size-11 max-sm:text-base" />
         <div className="min-w-0 flex-[1_1_240px]">
-          <div className="flex flex-wrap items-center gap-2"><h2 className={cn('text-lg font-bold sm:text-xl', s.overdue && 'text-danger')}>{c.name}</h2>{waiting ? <Badge variant="brand" dot>بانتظار التكويد</Badge> : <DueBadge s={s} />}{c.code && <Badge variant="outline">كود {c.code}</Badge>}</div>
+          <div className="flex flex-wrap items-center gap-2"><h2 className="text-lg font-bold sm:text-xl">{c.name}</h2>{waiting ? <Badge variant="brand" dot>بانتظار التكويد</Badge> : <DueBadge s={s} />}{c.code && <Badge variant="outline">كود {c.code}</Badge>}</div>
           <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-[0.875rem] text-muted-foreground">
             {c.owner_name && <span className="inline-flex items-center gap-1.5"><Users className="size-3.5" />صاحب المحل: <span className="font-medium text-foreground">{c.owner_name}</span></span>}
             {c.phone && <span className="inline-flex items-center gap-1.5"><Phone className="size-3.5" /><span dir="ltr" className="select-all font-medium text-foreground">{c.phone}</span></span>}
@@ -371,7 +371,7 @@ export function CustomerPage({ id }) {
         </div>
       </div>
       <div className="grid grid-cols-2 border-t md:grid-cols-4 [&>div]:px-4 [&>div]:py-3 sm:[&>div]:p-5 [&>div:not(:first-child)]:md:border-s [&>div:nth-child(2)]:border-s [&>div:nth-child(n+3)]:max-md:border-t [&>div:nth-child(4)]:max-md:border-s">
-        <div className={s.overdue ? 'bg-danger-soft/60' : ''}><div className="text-xs text-muted-foreground">الرصيد المستحق</div><div className={cn('tnum mt-1 text-xl font-bold sm:text-2xl', s.overdue && 'text-danger')}>{money(s.balance)}</div></div>
+        <div><div className="text-xs text-muted-foreground">الرصيد المستحق</div><div className={cn('tnum mt-1 text-xl font-bold sm:text-2xl', s.overdue && 'text-danger')}>{money(s.balance)}</div></div>
         <div><div className="text-xs text-muted-foreground">تحصيل الشهر</div><div className="tnum mt-1 text-xl font-bold text-success sm:text-2xl">{money(s.monthCollected)}</div></div>
         <div><div className="text-xs text-muted-foreground">{s.overdue ? 'مدة التأخير' : 'آخر يوم في الأجل'}</div><div className={cn('mt-1 text-base font-semibold sm:text-lg', s.overdue && 'text-danger')}>{s.balance > 0 ? (s.overdue ? `${s.overdueDays} يوم` : fmtDate(s.dueDate)) : '—'}</div></div>
         <div><div className="text-xs text-muted-foreground">آخر تحصيل</div><div className="mt-1 text-base font-semibold sm:text-lg">{s.lastCollection ? fmtDate(s.lastCollection) : '—'}</div></div>
@@ -387,7 +387,7 @@ export function CustomerPage({ id }) {
     </div> : <Button size="sm" variant="danger-outline" onClick={() => setDel(true)}><X />حذف التاجر</Button>}</div>}
     {s.openItems.length > 0 && <Card>
       <CardHeader><div><CardTitle>الفواتير المفتوحة</CardTitle></div></CardHeader>
-      <ul className="divide-y border-t">{s.openItems.map(({ t, left, due }) => { const late = Date.now() > due + DAY; return <li key={t.id} className={cn('flex flex-wrap items-center gap-x-4 gap-y-1 px-5 py-3', late && 'bg-danger-soft/50')}>
+      <ul className="divide-y border-t">{s.openItems.map(({ t, left, due }) => { const late = Date.now() > due + DAY; return <li key={t.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-5 py-3">
         <div className="min-w-0 flex-[1_1_160px]"><div className="font-medium">{txTitle(t)}</div><div className="text-xs text-muted-foreground">بتاريخ {fmtDate(t.occurred_at)}</div></div>
         <div className={cn('text-sm', late ? 'font-semibold text-danger' : 'text-muted-foreground')}>تستحق {fmtDate(due)}{late && ` · متأخرة ${Math.floor((Date.now() - due) / DAY)} يوم`}</div>
         <div className="tnum ms-auto text-end font-semibold">{money(left)} <span className="text-xs font-normal text-muted-foreground">ج.م باقي</span></div>
