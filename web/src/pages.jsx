@@ -905,7 +905,6 @@ export function CashPage() {
       <StatCard label="مستني الاستلام" value={waiting.length} sub={waiting.length ? `${money(sumOf(waiting, 'collections'))} ج.م` : 'مفيش'} icon={Clock} tone={waiting.length ? 'warning' : undefined} />
       <StatCard label="عهدة عند المناديب" value={money(custody.reduce((a, x) => a + x.amt, 0))} sub={custody.length ? custody.map((x) => x.r.full_name).join('، ') : 'مفيش'} icon={Wallet} tone={custody.length ? 'danger' : undefined} />
     </div>
-    <CashDay />
     <Card>
       <CardHeader><CardTitle>مستني الاستلام</CardTitle></CardHeader>
       {waiting.length ? <div className="divide-y border-t">{waiting.map((x) => { const r = repOf(x.rep_id); const cu = custodyOf(data.closings, rc, r.id); return <div key={x.id} className="grid gap-3 px-4 py-4 sm:px-6">
@@ -916,6 +915,7 @@ export function CashPage() {
         <ReceiveForm key={x.id} rep={r} closing={x} max={Number(x.collections)} />
       </div>; })}</div> : <Empty icon={Check} title="كل التقفيلات اتسلمت" />}
     </Card>
+    <CashDay />
     <Card>
       <CardHeader><CardTitle>عهدة عند المناديب</CardTitle></CardHeader>
       {custody.length ? <div className="divide-y border-t">{custody.map(({ r, amt }) => { const last = rc.filter((y) => y.rep_id === r.id && y.note).slice(-1)[0]; return <div key={r.id} className="grid gap-3 px-4 py-4 sm:px-6">
