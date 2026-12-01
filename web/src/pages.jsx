@@ -431,7 +431,7 @@ export function CustomerPage({ id }) {
         <CardContent className="grid gap-1">{byMonth.map((m) => <button key={m.k} onClick={() => setMonth(m.k === month ? 'all' : m.k)} className={cn('grid grid-cols-[1fr_auto_auto] items-center gap-4 rounded-md px-3 py-2.5 text-start text-sm', month === m.k ? 'bg-muted ring-1 ring-border' : 'hover:bg-muted/60')}>
           <span className="font-medium">{monthLabel(m.k)}</span>
           <span className="text-end"><span className="block text-[0.75rem] text-muted-foreground">مدين</span><span className="tnum">{money(m.debit)}</span></span>
-          <span className="text-end"><span className="block text-[0.75rem] text-muted-foreground">محصّل</span><span className="tnum text-success">{money(m.credit)}</span></span>
+          <span className="text-end"><span className="block text-[0.75rem] text-muted-foreground">دائن</span><span className="tnum text-success">{money(m.credit)}</span></span>
         </button>)}</CardContent>
       </Card>
     </div>
