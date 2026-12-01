@@ -464,10 +464,9 @@ export function DemoBackend() {
       db.cash_closings.push(x); commit({ table: 'cash_closings', type: 'INSERT', row: x }); return x;
     },
     async deleteCustomer(id) {
-      const m = requireActive(); if (!hasPerm(m, 'coding')) throw new Error('حذف التاجر محتاج صلاحية تكويد العملاء');
+      const m = requireActive(); if (!isOwner(m)) throw new Error('حذف التاجر للمدير العام بس');
       const c = db.customers.find((x) => x.id === id);
-      if (!c || !repVisible(m, c.rep_id)) throw new Error('العميل غير موجود');
-      if (Math.abs(balOf((t) => t.customer_id === id)) > 0.009 && !isOwner(m)) throw new Error('العميل عليه فلوس، الحذف للمدير العام بس');
+      if (!c) throw new Error('العميل غير موجود');
       c.status = 'deleted'; c.deleted_by = m.id; c.deleted_at = new Date().toISOString();
       commit({ table: 'customers', type: 'UPDATE', row: c });
     },

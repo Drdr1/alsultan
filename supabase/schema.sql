@@ -229,8 +229,7 @@ begin
   new.agency_id := (select agency_id from public.profiles where id = new.rep_id);
   if old.status = 'deleted' then raise exception 'العميل ده اتحذف';
   elsif new.status = 'deleted' then
-    if not public.has_perm('coding') then raise exception 'حذف التاجر محتاج صلاحية تكويد العملاء'; end if;
-    if abs(public.customer_balance(old.id)) > 0.009 and not public.is_owner() then raise exception 'العميل عليه فلوس، الحذف للمدير العام بس'; end if;
+    if not public.is_owner() then raise exception 'حذف التاجر للمدير العام بس'; end if;
     new.deleted_by := auth.uid(); new.deleted_at := now();
   elsif (new.status, new.code) is distinct from (old.status, old.code) then
     if not public.has_perm('coding') then raise exception 'تكويد العملاء محتاج صلاحية'; end if;

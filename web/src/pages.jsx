@@ -379,7 +379,7 @@ export function CustomerPage({ id }) {
     </Card>
     {waiting && <div className="flex items-start gap-3 rounded-lg border border-brand/30 bg-brand-soft p-4 text-sm"><UserPlus className="mt-0.5 size-5 shrink-0 text-brand" /><div>العميل ده طلب تكويد جديد{Number(c.opening_amount) > 0 && <> برصيد افتتاحي <span className="tnum font-semibold">{money(c.opening_amount)}</span> ج.م</>}.</div></div>}
     {c.photo && <ShopPhoto c={c} className="h-48 w-full sm:w-80" />}
-    {!isRep && can('coding') && <div className="flex flex-wrap items-center gap-2 print:hidden">{del ? <div className="flex w-full flex-wrap items-center gap-2 rounded-lg border border-danger/30 bg-danger-soft p-3 text-sm">
+    {owner && <div className="flex flex-wrap items-center gap-2 print:hidden">{del ? <div className="flex w-full flex-wrap items-center gap-2 rounded-lg border border-danger/30 bg-danger-soft p-3 text-sm">
       <span className="flex-[1_1_220px] font-medium">{s.balance > 0.009 ? (owner ? `عليه ${money(s.balance)} ج.م وهيتشال من المديونية. متأكد؟` : `عليه ${money(s.balance)} ج.م، الحذف للمدير العام بس`) : `حذف ${c.name}؟`}</span>
       {(s.balance <= 0.009 || owner) && <Button size="sm" variant="danger" onClick={async () => { try { await api.deleteCustomer(c.id); toast('تم حذف ' + c.name); back(); } catch (e) { setDelErr(e.message); } }}><X />حذف</Button>}
       <Button size="sm" variant="outline" onClick={() => { setDel(false); setDelErr(''); }}>إلغاء</Button>
