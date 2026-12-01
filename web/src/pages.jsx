@@ -478,7 +478,6 @@ export function LoginPage() {
       <FormError>{signup.error}</FormError>
       <Button type="submit" size="lg" disabled={signup.busy}>إنشاء الحساب</Button>
     </form>}
-    <p className="text-center text-sm text-muted-foreground">{tab === 'login' ? <>مندوب جديد؟ <button className="font-medium text-foreground underline-offset-4 hover:underline" onClick={() => { setTab('signup'); setDone(''); }}>إنشاء حساب</button></> : <>لديك حساب؟ <button className="font-medium text-foreground underline-offset-4 hover:underline" onClick={() => setTab('login')}>تسجيل الدخول</button></>}</p>
     {api?.mode === 'demo' && <div className="rounded-lg border">
       <div className="flex items-center gap-2 border-b bg-muted/40 px-4 py-2.5 text-xs font-medium"><Zap className="size-3.5 text-warning" />نسخة تجريبية · دخول سريع (كلمة المرور 1234)</div>
       <div className="grid grid-cols-2 gap-2 p-3">
@@ -504,7 +503,7 @@ function ScopeChip({ on, onClick, children, disabled }) {
     {on ? <Check className="size-4" /> : <span className="size-4" />}{children}</button>;
 }
 
-function ManagerRow({ m }) {
+function ManagerRow({ m, onCreds }) {
   const { api, toast, raw } = useApp();
   const [busy, setBusy] = useState(false);
   const save = async (patch, msg) => { setBusy(true); try { await api.updateProfile(m.id, patch); if (msg) toast(msg); } catch (e) { toast(e.message, 'err'); } finally { setBusy(false); } };
@@ -517,7 +516,7 @@ function ManagerRow({ m }) {
       <div className="min-w-0 flex-1"><div className="font-semibold">{m.full_name}</div><div className="text-xs text-muted-foreground"><span dir="ltr">@{m.username}</span>{!m.active && ' · موقوف'}</div></div>
       <Input aria-label="المسمّى الوظيفي" key={m.title || ''} defaultValue={m.title || ''} placeholder="المسمّى (مثلاً: مشرف جملة)" disabled={busy} onBlur={(e) => { const v = e.target.value.trim(); if (v !== (m.title || '')) save({ title: v }, 'تم حفظ المسمّى'); }} className="w-full sm:w-56" />
       <Button size="sm" variant="ghost" disabled={busy} onClick={() => save({ active: !m.active }, m.active ? `تم إيقاف ${m.full_name}` : `تم تفعيل ${m.full_name}`)}>{m.active ? 'إيقاف' : 'تفعيل'}</Button>
-      <Button size="sm" variant="ghost" disabled={busy} onClick={() => save({ role: 'rep', scopes: [], perms: [], active: false }, `${m.full_name} رجع حساب مندوب (موقوف)`)}>إلغاء الإدارة</Button>
+      <ResetPassword p={m} onCreds={onCreds} />
     </div>
     <div className="grid gap-2">
       {raw.agencies.map((a) => <div key={a.id} className="flex flex-wrap items-center gap-2">
@@ -534,7 +533,7 @@ function ManagerRow({ m }) {
   </div>;
 }
 
-function RepAccessRow({ r }) {
+function RepAccessRow({ r, onCreds }) {
   const { api, toast, raw, agencyName } = useApp();
   const save = async (patch) => { try { await api.updateProfile(r.id, patch); toast(`تم تعديل ${r.full_name}`); } catch (e) { toast(e.message, 'err'); } };
   const n = raw.customers.filter((c) => c.rep_id === r.id).length;
@@ -543,37 +542,103 @@ function RepAccessRow({ r }) {
     <TD><Select aria-label="التوكيل" value={r.agency_id || ''} onChange={(e) => save({ agency_id: e.target.value })} className="w-32">{!r.agency_id && <option value="">—</option>}{raw.agencies.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Select></TD>
     <TD><Select aria-label="النوع" value={r.rep_type || 'retail'} onChange={(e) => save({ rep_type: e.target.value })} className="w-28"><option value="retail">قطاعي</option><option value="wholesale">جملة</option></Select></TD>
     <TD className="text-xs text-muted-foreground max-md:hidden">{raw.profiles.filter((m) => m.role === 'admin' && (m.is_owner || (m.scopes || []).some((x) => x.agency_id === r.agency_id && x.rep_type === r.rep_type))).map((m) => m.full_name).join('، ') || agencyName(r.agency_id)}</TD>
+    <TD className="text-end"><ResetPassword p={r} onCreds={onCreds} /></TD>
   </TR>;
+}
+
+const POSITIONS = [
+  ['rep_retail', 'مندوب قطاعي'], ['rep_wholesale', 'مندوب جملة'],
+  ['sup', 'مشرف', []], ['acc', 'محاسب', ['credit', 'review', 'coding']], ['cash', 'موظف خزنة', ['cash']], ['branch', 'مدير فرع', ['credit', 'review', 'coding', 'cash']],
+];
+const newPassword = () => { const c = 'abcdefghjkmnpqrstuvwxyz23456789', a = new Uint32Array(8); crypto.getRandomValues(a); return Array.from(a, (x) => c[x % c.length]).join(''); };
+const credsText = (x) => `دفتر السلطان\nاللينك: ${location.origin}${location.pathname}\nالاسم: ${x.full_name}\nاسم المستخدم: ${x.username}\nكلمة المرور: ${x.password}`;
+
+function CredsCard({ creds, onClose }) {
+  const { toast } = useApp();
+  if (!creds) return null;
+  const text = credsText(creds);
+  return <Card className="border-success/40 bg-success-soft/40" data-creds>
+    <CardHeader><div><CardTitle>{creds.reset ? 'كلمة المرور الجديدة' : 'الحساب اتعمل'}</CardTitle><CardDescription>ابعتها لصاحبها. كلمة المرور مش هتظهر تاني.</CardDescription></div><Button variant="ghost" size="icon" onClick={onClose} aria-label="قفل"><X /></Button></CardHeader>
+    <CardContent className="grid gap-3">
+      <div className="grid gap-1 rounded-md border bg-card p-3 text-sm">
+        <div><span className="text-muted-foreground">الاسم: </span><span className="font-medium">{creds.full_name}</span></div>
+        <div><span className="text-muted-foreground">اسم المستخدم: </span><span className="font-mono font-semibold" dir="ltr">{creds.username}</span></div>
+        <div><span className="text-muted-foreground">كلمة المرور: </span><span className="font-mono font-semibold" dir="ltr" data-pw>{creds.password}</span></div>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <Button onClick={() => window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank')}>واتساب</Button>
+        <Button variant="outline" onClick={() => navigator.clipboard?.writeText(text).then(() => toast('اتنسخ'), () => toast('مقدرتش أنسخ، انسخها بإيدك', 'err'))}>نسخ</Button>
+      </div>
+    </CardContent>
+  </Card>;
+}
+
+function AddUserCard({ onCreated }) {
+  const { api, raw, toast } = useApp();
+  const [pos, setPos] = useState('rep_retail');
+  const [pw, setPw] = useState(newPassword);
+  const isRep = pos.startsWith('rep_');
+  const preset = POSITIONS.find((x) => x[0] === pos);
+  const add = useSubmit(async (fd, form) => {
+    const agency_id = fd.get('agency_id'), see = fd.get('see') || 'both';
+    const types = see === 'both' ? ['retail', 'wholesale'] : [see];
+    const x = { full_name: String(fd.get('full_name') || '').trim(), username: String(fd.get('username') || '').trim().toLowerCase(), password: String(fd.get('password') || ''),
+      role: isRep ? 'rep' : 'admin', agency_id, rep_type: isRep ? pos.slice(4) : null, credit_limit: isRep ? parseAmount(fd.get('credit_limit') || '0') || 0 : 0,
+      title: isRep ? null : String(fd.get('title') || preset[1]).trim(), scopes: isRep ? [] : types.map((t) => ({ agency_id, rep_type: t })), perms: isRep ? [] : preset[2] };
+    if (!agency_id) throw new Error('اختار التوكيل');
+    await api.createUser(x);
+    onCreated(x); toast(`تم إضافة ${x.full_name}`); form.reset(); setPw(newPassword());
+  });
+  return <Card data-add-user>
+    <CardHeader><div><CardTitle>إضافة حساب</CardTitle></div></CardHeader>
+    <CardContent>
+      <form onSubmit={add.submit} className="grid gap-4">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="الوظيفة"><Select name="position" value={pos} onChange={(e) => setPos(e.target.value)}>{POSITIONS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select></Field>
+          <Field label="التوكيل"><Select name="agency_id" defaultValue="" required><option value="" disabled>اختار التوكيل…</option>{raw.agencies.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Select></Field>
+          <Field label="الاسم بالكامل"><Input name="full_name" required /></Field>
+          {isRep ? <Field label="حد الائتمان"><MoneyInput name="credit_limit" placeholder="0" className="text-end" /></Field>
+            : <Field label="المسمّى"><Input name="title" key={pos} defaultValue={preset[1]} /></Field>}
+          {!isRep && <Field label="يشوف مناديب"><Select name="see" defaultValue="both"><option value="both">قطاعي وجملة</option><option value="retail">قطاعي بس</option><option value="wholesale">جملة بس</option></Select></Field>}
+          <Field label="اسم المستخدم" hint="حروف إنجليزية أو أرقام"><Input name="username" dir="ltr" pattern="[A-Za-z0-9_.\-]{3,30}" required autoComplete="off" /></Field>
+          <Field label="كلمة المرور"><div className="flex gap-2"><Input name="password" dir="ltr" value={pw} onChange={(e) => setPw(e.target.value)} minLength={6} required autoComplete="off" className="font-mono" /><Button type="button" variant="outline" onClick={() => setPw(newPassword())}>جديدة</Button></div></Field>
+        </div>
+        {!isRep && <p className="text-xs text-muted-foreground">يقدر: {preset[2].length ? preset[2].map((k) => PERMS[k]).join('، ') : 'يشوف بس'}. تقدر تغيّرها بعدين من كارته تحت.</p>}
+        <FormError>{add.error}</FormError>
+        <Button type="submit" disabled={add.busy} className="justify-self-start"><UserPlus />إضافة الحساب</Button>
+      </form>
+    </CardContent>
+  </Card>;
+}
+
+function ResetPassword({ p, onCreds, className }) {
+  const { api, toast } = useApp();
+  const [busy, setBusy] = useState(false);
+  const go = async () => { const pw = newPassword(); setBusy(true); try { await api.setPassword(p.id, pw); onCreds({ full_name: p.full_name, username: p.username, password: pw, reset: true }); } catch (e) { toast(e.message, 'err'); } finally { setBusy(false); } };
+  return <Button size="sm" variant="ghost" disabled={busy} onClick={go} className={className}>كلمة مرور جديدة</Button>;
 }
 
 export function SettingsPage() {
   const { raw, owner, api, toast } = useApp();
-  const [pick, setPick] = useState('');
+  const [creds, setCreds] = useState(null);
   if (!owner) return <Empty icon={Lock} title="الصفحة دي للمدير العام بس" />;
   const owners = raw.profiles.filter((p) => p.role === 'admin' && p.is_owner);
   const managers = raw.profiles.filter((p) => p.role === 'admin' && !p.is_owner);
   const reps = raw.profiles.filter((p) => p.role === 'rep');
-  const promotable = reps.filter((r) => !raw.customers.some((c) => c.rep_id === r.id));
-  const promote = async () => { const r = reps.find((x) => x.id === pick); if (!r) return; try { await api.updateProfile(r.id, { role: 'admin', active: true, scopes: [], perms: [], title: 'مشرف' }); toast(`${r.full_name} بقى مدير، اختارله هيشوف إيه`); setPick(''); } catch (e) { toast(e.message, 'err'); } };
+  const show = (c) => { setCreds(c); window.scrollTo({ top: 0, behavior: 'smooth' }); };
   return <>
+    <CredsCard creds={creds} onClose={() => setCreds(null)} />
+    <AddUserCard onCreated={show} />
     <Card>
       <CardHeader><div><CardTitle>المديرين</CardTitle></div></CardHeader>
       <CardContent className="grid gap-3">
-        {managers.length ? managers.map((m) => <ManagerRow key={m.id} m={m} />) : <Empty icon={Users} title="مفيش مديرين لسه" />}
-        <div className="grid gap-2 rounded-lg border border-dashed p-4">
-          <div className="text-sm font-medium">إضافة مدير</div>
-          
-          <div className="flex flex-wrap items-end gap-2">
-            <div className="flex-[1_1_220px]"><Select aria-label="اختار الحساب" value={pick} onChange={(e) => setPick(e.target.value)}><option value="">اختار الحساب…</option>{promotable.map((r) => <option key={r.id} value={r.id}>{r.full_name} (@{r.username})</option>)}</Select></div>
-            <Button type="button" disabled={!pick} onClick={promote}><Check />خليه مدير</Button>
-          </div>
-        </div>
+        {managers.length ? managers.map((m) => <ManagerRow key={m.id} m={m} onCreds={show} />) : <Empty icon={Users} title="مفيش مديرين لسه" />}
       </CardContent>
     </Card>
     <Card>
       <CardHeader><div><CardTitle>المناديب</CardTitle></div></CardHeader>
-      <CardContent className="p-0"><Table><THead><TR><TH>المندوب</TH><TH>التوكيل</TH><TH>النوع</TH><TH className="max-md:hidden">بيشوفه</TH></TR></THead>
-        <TBody>{reps.map((r) => <RepAccessRow key={r.id} r={r} />)}</TBody></Table></CardContent>
+      <CardContent className="p-0"><Table><THead><TR><TH>المندوب</TH><TH>التوكيل</TH><TH>النوع</TH><TH className="max-md:hidden">بيشوفه</TH><TH /></TR></THead>
+        <TBody>{reps.map((r) => <RepAccessRow key={r.id} r={r} onCreds={show} />)}</TBody></Table></CardContent>
     </Card>
     <Card>
       <CardHeader><div><CardTitle>المديرين العامين</CardTitle></div></CardHeader>

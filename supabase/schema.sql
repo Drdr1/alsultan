@@ -772,3 +772,70 @@ do $$ begin
 exception when undefined_table or invalid_schema_name or undefined_function then
   raise notice 'storage schema not found, skipping shop-photos bucket';
 end $$;
+
+-- ---------------------------------------------------------------------
+-- Accounts are made by the owners (no self sign-up): username + password handed to each person.
+-- private.create_user does the work (also used by the server's test-accounts command); public.admin_* check
+-- that the caller is an owner. The private schema gets no grants, so the API can't call it directly.
+-- ---------------------------------------------------------------------
+create schema if not exists private;
+revoke all on schema private from public, anon, authenticated;
+
+create or replace function private.create_user(
+  p_username text, p_password text, p_full_name text, p_email_domain text,
+  p_role text default 'rep', p_agency uuid default null, p_rep_type text default null,
+  p_credit_limit numeric default 0, p_title text default null, p_scopes jsonb default '[]', p_perms jsonb default '[]'
+) returns uuid
+language plpgsql security definer set search_path = public, extensions, auth as $$
+declare uid uuid := gen_random_uuid(); u text := lower(trim(p_username)); em text;
+begin
+  if u !~ '^[a-z0-9_.\-]{3,30}$' then raise exception 'اسم المستخدم: حروف إنجليزية أو أرقام، من 3 لـ 30'; end if;
+  if length(coalesce(p_password, '')) < 6 then raise exception 'كلمة المرور 6 حروف على الأقل'; end if;
+  if coalesce(trim(p_full_name), '') = '' then raise exception 'اكتب الاسم'; end if;
+  if p_role not in ('rep', 'admin') then raise exception 'نوع الحساب غلط'; end if;
+  if p_role = 'rep' and (p_agency is null or p_rep_type not in ('retail', 'wholesale')) then raise exception 'اختار التوكيل ونوع المندوب'; end if;
+  em := u || '@' || coalesce(nullif(p_email_domain, ''), 'alsultan.app');
+  if exists (select 1 from public.profiles where username = u) or exists (select 1 from auth.users where email = em) then
+    raise exception 'اسم المستخدم % موجود', u;
+  end if;
+  insert into auth.users (instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,
+    raw_app_meta_data, raw_user_meta_data, created_at, updated_at,
+    confirmation_token, recovery_token, email_change_token_new, email_change)
+  values ('00000000-0000-0000-0000-000000000000', uid, 'authenticated', 'authenticated', em, crypt(p_password, gen_salt('bf')), now(),
+    '{"provider":"email","providers":["email"]}',
+    jsonb_build_object('username', u, 'full_name', trim(p_full_name), 'rep_type', p_rep_type, 'agency_id', p_agency),
+    now(), now(), '', '', '', '');
+  insert into auth.identities (provider_id, user_id, identity_data, provider, last_sign_in_at, created_at, updated_at)
+  values (uid::text, uid, jsonb_build_object('sub', uid::text, 'email', em, 'email_verified', true), 'email', now(), now(), now());
+  -- the sign-up trigger made an inactive rep profile; set it up as asked
+  update public.profiles set active = true, role = p_role, credit_limit = greatest(coalesce(p_credit_limit, 0), 0),
+    title = nullif(trim(coalesce(p_title, '')), ''),
+    scopes = case when p_role = 'admin' then coalesce(p_scopes, '[]') else '[]' end,
+    perms = case when p_role = 'admin' then coalesce(p_perms, '[]') else '[]' end,
+    agency_id = case when p_role = 'rep' then p_agency end, rep_type = case when p_role = 'rep' then p_rep_type end
+  where id = uid;
+  return uid;
+end $$;
+
+create or replace function public.admin_create_user(
+  p_username text, p_password text, p_full_name text, p_email_domain text,
+  p_role text default 'rep', p_agency uuid default null, p_rep_type text default null,
+  p_credit_limit numeric default 0, p_title text default null, p_scopes jsonb default '[]', p_perms jsonb default '[]'
+) returns uuid
+language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_owner() then raise exception 'إضافة الحسابات للمدير العام بس'; end if;
+  return private.create_user(p_username, p_password, p_full_name, p_email_domain, p_role, p_agency, p_rep_type, p_credit_limit, p_title, p_scopes, p_perms);
+end $$;
+
+-- forgot password: an owner sets a new one (not for another owner)
+create or replace function public.admin_set_password(p_id uuid, p_password text) returns void
+language plpgsql security definer set search_path = public, extensions, auth as $$
+begin
+  if not public.is_owner() then raise exception 'تغيير كلمة المرور للمدير العام بس'; end if;
+  if length(coalesce(p_password, '')) < 6 then raise exception 'كلمة المرور 6 حروف على الأقل'; end if;
+  if exists (select 1 from public.profiles where id = p_id and is_owner and id <> auth.uid()) then raise exception 'مينفعش تغيّر كلمة مرور مدير عام تاني'; end if;
+  update auth.users set encrypted_password = crypt(p_password, gen_salt('bf')), updated_at = now() where id = p_id;
+  if not found then raise exception 'الحساب مش موجود'; end if;
+  delete from auth.refresh_tokens where user_id::text = p_id::text; -- log the old sessions out
+end $$;

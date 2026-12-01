@@ -156,7 +156,7 @@ export function useSubmit(fn, onDone) {
   const [error, setError] = useState('');
   const submit = async (e) => {
     e?.preventDefault(); setError(''); setBusy(true);
-    try { await fn(new FormData(e.currentTarget)); onDone?.(); } catch (err) { setError(err.message || String(err)); } finally { setBusy(false); }
+    const form = e?.currentTarget; try { await fn(new FormData(form), form); onDone?.(); } catch (err) { setError(err.message || String(err)); } finally { setBusy(false); }
   };
   return { busy, error, submit, setError };
 }

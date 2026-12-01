@@ -355,6 +355,26 @@ export function DemoBackend() {
       db.profiles.push(p); db.passwords[u] = password;
       commit({ table: 'profiles', type: 'INSERT', row: p });
     },
+    async createUser({ username, password, full_name, role, agency_id, rep_type, credit_limit, title, scopes, perms }) {
+      const m = requireActive(); if (!isOwner(m)) throw new Error('إضافة الحسابات للمدير العام بس');
+      const u = String(username || '').trim().toLowerCase();
+      if (!/^[a-z0-9_.\-]{3,30}$/.test(u)) throw new Error('اسم المستخدم: حروف إنجليزية أو أرقام، من 3 لـ 30');
+      if (String(password || '').length < 6) throw new Error('كلمة المرور 6 حروف على الأقل');
+      if (!String(full_name || '').trim()) throw new Error('اكتب الاسم');
+      if (role === 'rep' && (!agency_id || !['retail', 'wholesale'].includes(rep_type))) throw new Error('اختار التوكيل ونوع المندوب');
+      if (db.profiles.some((x) => x.username === u)) throw new Error(`اسم المستخدم ${u} موجود`);
+      const admin = role === 'admin';
+      const p = { id: 'u-' + uid(), username: u, full_name: String(full_name).trim(), role: admin ? 'admin' : 'rep', rep_type: admin ? null : rep_type, agency_id: admin ? null : agency_id, credit_limit: Math.max(0, Number(credit_limit) || 0), active: true, title: (title || '').trim() || null, scopes: admin ? scopes || [] : [], perms: admin ? perms || [] : [], created_at: new Date().toISOString() };
+      db.profiles.push(p); db.passwords[u] = password;
+      commit({ table: 'profiles', type: 'INSERT', row: p }); return p.id;
+    },
+    async setPassword(id, password) {
+      const m = requireActive(); if (!isOwner(m)) throw new Error('تغيير كلمة المرور للمدير العام بس');
+      if (String(password || '').length < 6) throw new Error('كلمة المرور 6 حروف على الأقل');
+      const p = db.profiles.find((x) => x.id === id); if (!p) throw new Error('الحساب مش موجود');
+      if (isOwner(p) && p.id !== m.id) throw new Error('مينفعش تغيّر كلمة مرور مدير عام تاني');
+      db.passwords[p.username] = password; persist();
+    },
     async signOut() { setSession(null); },
     async loadAll() {
       const m = me(); if (!m) return { agencies: [], profiles: [], customers: [], transactions: [], closings: [], receipts: [], cash_closings: [] };
@@ -521,6 +541,11 @@ export async function SupabaseBackend() {
       if (error) throw new Error(/registered/i.test(error.message) ? 'اسم المستخدم ده موجود' : error.message);
       await sb.auth.signOut();
     },
+    async createUser(x) {
+      const { data, error } = await sb.rpc('admin_create_user', { p_username: x.username, p_password: x.password, p_full_name: x.full_name, p_email_domain: CFG.emailDomain || 'alsultan.app', p_role: x.role, p_agency: x.agency_id || null, p_rep_type: x.rep_type || null, p_credit_limit: Number(x.credit_limit) || 0, p_title: x.title || null, p_scopes: x.scopes || [], p_perms: x.perms || [] });
+      fail(error); return done(data);
+    },
+    async setPassword(id, password) { const { error } = await sb.rpc('admin_set_password', { p_id: id, p_password: password }); fail(error); },
     async signOut() { await sb.auth.signOut(); },
     async loadAll() {
       // Only recent months are loaded; older history comes as carried balances (unpaid invoices + credit), so the

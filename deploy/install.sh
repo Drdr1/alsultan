@@ -64,7 +64,7 @@ set_env SITE_URL "$SITE"
 set_env PROXY_DOMAIN "$CADDY_SITE"
 set_env ENABLE_EMAIL_AUTOCONFIRM true     # usernames become internal emails, no mail is sent
 set_env ENABLE_PHONE_SIGNUP false
-set_env DISABLE_SIGNUP false              # reps sign up from the app, an owner activates them
+set_env DISABLE_SIGNUP true               # no self sign-up: owners create every account in the app
 
 # our proxy: the app at /, the Supabase APIs on the same domain, nothing else published
 cat > "$SB/volumes/proxy/caddy/Caddyfile" <<'CADDY'
@@ -202,6 +202,29 @@ find /opt/alsultan/supabase/volumes/storage -type d -name shop-photos -prune -ex
 echo "Done: test data wiped. Owners left:"
 docker exec supabase-db psql -U supabase_admin -d postgres -tAc "select username from public.profiles order by 1"
 RS
+cat > /usr/local/bin/alsultan-testusers <<'TU'
+#!/bin/bash
+# Pre-launch testing: create 7 test accounts (password test1234). sudo alsultan-reset removes them later.
+set -e
+docker exec -i supabase-db psql -v ON_ERROR_STOP=1 -q -U supabase_admin -d postgres <<'SQL'
+do $$
+declare t uuid := (select id from public.agencies where name = 'تايجر'); m uuid := (select id from public.agencies where name = 'مولفيكس');
+  tb jsonb; mb jsonb;
+begin
+  tb := jsonb_build_array(jsonb_build_object('agency_id', t, 'rep_type', 'retail'), jsonb_build_object('agency_id', t, 'rep_type', 'wholesale'));
+  mb := jsonb_build_array(jsonb_build_object('agency_id', m, 'rep_type', 'retail'), jsonb_build_object('agency_id', m, 'rep_type', 'wholesale'));
+  if not exists (select 1 from public.profiles where username = 't.rep1') then perform private.create_user('t.rep1', 'test1234', 'مندوب تجربة 1', 'alsultan.app', 'rep', t, 'retail', 10000); end if;
+  if not exists (select 1 from public.profiles where username = 't.rep2') then perform private.create_user('t.rep2', 'test1234', 'مندوب تجربة 2', 'alsultan.app', 'rep', t, 'wholesale', 50000); end if;
+  if not exists (select 1 from public.profiles where username = 't.rep3') then perform private.create_user('t.rep3', 'test1234', 'مندوب تجربة 3', 'alsultan.app', 'rep', m, 'retail', 50000); end if;
+  if not exists (select 1 from public.profiles where username = 't.sup') then perform private.create_user('t.sup', 'test1234', 'مشرف تجربة', 'alsultan.app', 'admin', null, null, 0, 'مشرف تجزئة', jsonb_build_array(jsonb_build_object('agency_id', t, 'rep_type', 'retail')), '[]'); end if;
+  if not exists (select 1 from public.profiles where username = 't.acc') then perform private.create_user('t.acc', 'test1234', 'محاسب تجربة', 'alsultan.app', 'admin', null, null, 0, 'محاسب', tb, '["credit","review","coding"]'); end if;
+  if not exists (select 1 from public.profiles where username = 't.cash1') then perform private.create_user('t.cash1', 'test1234', 'خزنة تايجر تجربة', 'alsultan.app', 'admin', null, null, 0, 'خزنة تايجر', tb, '["cash"]'); end if;
+  if not exists (select 1 from public.profiles where username = 't.cash2') then perform private.create_user('t.cash2', 'test1234', 'خزنة مولفيكس تجربة', 'alsultan.app', 'admin', null, null, 0, 'خزنة مولفيكس', mb, '["cash"]'); end if;
+end $$;
+SQL
+echo "Test accounts (password test1234):"
+docker exec supabase-db psql -U supabase_admin -d postgres -tAc "select username || '  ' || coalesce(title, case rep_type when 'retail' then 'rep retail' else 'rep wholesale' end) from public.profiles where username like 't.%' order by username"
+TU
 cat > /usr/local/bin/alsultan-offsite-setup <<'OS'
 #!/bin/bash
 # Send a copy of every nightly backup to Cloudflare R2 (outside Hetzner). Asks for the R2 keys once.
@@ -228,7 +251,7 @@ SH
 chmod 700 /opt/alsultan/offsite.sh
 /usr/local/bin/alsultan-backup && rclone ls r2:$BUCKET/ | tail -3 && echo "OK: backups are copied to R2 every night"
 OS
-chmod +x /usr/local/bin/alsultan-reset /usr/local/bin/alsultan-backup /usr/local/bin/alsultan-restore /usr/local/bin/alsultan-update /usr/local/bin/alsultan-offsite-setup
+chmod +x /usr/local/bin/alsultan-testusers /usr/local/bin/alsultan-reset /usr/local/bin/alsultan-backup /usr/local/bin/alsultan-restore /usr/local/bin/alsultan-update /usr/local/bin/alsultan-offsite-setup
 echo "0 3 * * * root /usr/local/bin/alsultan-backup >> /var/log/alsultan-backup.log 2>&1" > /etc/cron.d/alsultan-backup
 /usr/local/bin/alsultan-backup || true
 
@@ -238,6 +261,7 @@ echo "Owner accounts:  (saved in $CRED)"
 cat "$CRED"
 echo "Backups:         every day at 3 AM in $BASE/backups"
 echo "Update the app:  sudo alsultan-update"
+echo "Test accounts:   sudo alsultan-testusers"
 echo "Wipe test data:  sudo alsultan-reset   (before launch only)"
 }
 main "$@" </dev/null
