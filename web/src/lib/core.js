@@ -81,9 +81,10 @@ export const unclosedDay = (closings, txs, repId, now = Date.now()) => { const d
 // Phone numbers compared by digits only (+20 / 0020 prefix = 0).
 export const normPhone = (p) => { let d = String(p || '').replace(/[٠-٩]/g, (x) => '٠١٢٣٤٥٦٧٨٩'.indexOf(x)).replace(/\D/g, ''); if (d.startsWith('0020')) d = d.slice(4); if (d.startsWith('20') && d.length === 12) d = d.slice(2); if (d.length === 10 && d[0] === '1') d = '0' + d; return d; };
 // Everything a new customer needs before he can be coded (activated).
-// shop photo optional for the first months (Sayed 2026-12-01); set true (and in schema customer_missing) to require it again
-export const PHOTO_REQUIRED = false;
-export const missingFor = (c) => [!c.name && 'اسم المحل', !c.owner_name && 'اسم صاحب المحل', !c.phone && 'التليفون', !c.location && 'العنوان', PHOTO_REQUIRED && !c.photo && 'صورة المحل'].filter(Boolean);
+// owner switches (app_settings): coding and shop photo start off (Sayed 2026-12-01), turned on later from settings
+export const SETTINGS_DEFAULT = { coding_required: false, photo_required: false };
+export const settingsOf = (rows) => ({ ...SETTINGS_DEFAULT, ...Object.fromEntries((rows || []).map((r) => [r.key, r.value === true || r.value === 'true'])) });
+export const missingFor = (c, st = SETTINGS_DEFAULT) => [!c.name && 'اسم المحل', !c.owner_name && 'اسم صاحب المحل', !c.phone && 'التليفون', !c.location && 'العنوان', st.photo_required && !c.photo && 'صورة المحل'].filter(Boolean);
 export const dueOf = (t) => new Date(t.occurred_at).getTime() + (TERM_DAYS - 1) * DAY; // last day of the term for an invoice
 export const TYPE = { retail: 'قطاعي', wholesale: 'جملة' };
 export const REP_TYPE = { retail: 'مندوب قطاعي', wholesale: 'مندوب جملة' };
@@ -270,6 +271,7 @@ export function DemoBackend() {
   const SKEY = 'alsultan-demo-session';
   let memSession = null;
   let db = safe(() => JSON.parse(localStorage.getItem(KEY)), null) || demoSeed();
+  const demoSettings = () => db.app_settings || (db.app_settings = Object.entries(SETTINGS_DEFAULT).map(([key, value]) => ({ key, value })));
   db.closings ||= []; db.receipts ||= []; db.cash_closings ||= [];
   const persist = () => safe(() => localStorage.setItem(KEY, JSON.stringify(db)));
   persist();
@@ -377,11 +379,16 @@ export function DemoBackend() {
       if (isOwner(p) && p.id !== m.id) throw new Error('مينفعش تغيّر كلمة مرور مدير عام تاني');
       db.passwords[p.username] = password; persist();
     },
+    async setSetting(key, value) {
+      const m = requireActive(); if (!isOwner(m)) throw new Error('للمدير العام بس');
+      const r = demoSettings().find((x) => x.key === key); if (r) r.value = !!value; else db.app_settings.push({ key, value: !!value });
+      commit({ table: 'app_settings', type: 'UPDATE', row: { key, value: !!value } });
+    },
     async signOut() { setSession(null); },
     async loadAll() {
-      const m = me(); if (!m) return { agencies: [], profiles: [], customers: [], transactions: [], closings: [], receipts: [], cash_closings: [] };
+      const m = me(); if (!m) return { agencies: [], profiles: [], customers: [], transactions: [], closings: [], receipts: [], cash_closings: [], app_settings: [] };
       if (m.role === 'admin') {
-        if (isOwner(m)) return structuredClone({ agencies: db.agencies, profiles: db.profiles, customers: db.customers, transactions: db.transactions, closings: db.closings, receipts: db.receipts, cash_closings: db.cash_closings });
+        if (isOwner(m)) return structuredClone({ agencies: db.agencies, profiles: db.profiles, customers: db.customers, transactions: db.transactions, closings: db.closings, receipts: db.receipts, cash_closings: db.cash_closings, app_settings: demoSettings() });
         const reps = new Set(db.profiles.filter((p) => repVisible(m, p.id)).map((p) => p.id));
         return structuredClone({
           agencies: db.agencies.filter((a) => (m.scopes || []).some((x) => x.agency_id === a.id)),
@@ -390,14 +397,14 @@ export function DemoBackend() {
           transactions: db.transactions.filter((t) => reps.has(t.rep_id)),
           closings: db.closings.filter((x) => reps.has(x.rep_id)),
           receipts: db.receipts.filter((x) => reps.has(x.rep_id)),
-          cash_closings: db.cash_closings.filter((x) => (m.scopes || []).some((y) => y.agency_id === x.agency_id)),
+          cash_closings: db.cash_closings.filter((x) => (m.scopes || []).some((y) => y.agency_id === x.agency_id)), app_settings: demoSettings(),
         });
       }
-      return structuredClone({ agencies: db.agencies.filter((a) => a.id === m.agency_id), profiles: [m], customers: db.customers.filter((c) => c.rep_id === m.id), transactions: db.transactions.filter((t) => t.rep_id === m.id), closings: db.closings.filter((x) => x.rep_id === m.id), receipts: db.receipts.filter((x) => x.rep_id === m.id), cash_closings: [] });
+      return structuredClone({ agencies: db.agencies.filter((a) => a.id === m.agency_id), profiles: [m], customers: db.customers.filter((c) => c.rep_id === m.id), transactions: db.transactions.filter((t) => t.rep_id === m.id), closings: db.closings.filter((x) => x.rep_id === m.id), receipts: db.receipts.filter((x) => x.rep_id === m.id), cash_closings: [], app_settings: demoSettings() });
     },
     async addCustomer({ name, owner_name, phone, location, photo, opening, opening_date, rep_id }) {
       const m = requireActive();
-      const miss = missingFor({ name: (name || '').trim(), owner_name: (owner_name || '').trim(), phone: (phone || '').trim(), location: (location || '').trim(), photo });
+      const miss = missingFor({ name: (name || '').trim(), owner_name: (owner_name || '').trim(), phone: (phone || '').trim(), location: (location || '').trim(), photo }, settingsOf(demoSettings()));
       if (miss.length) throw new Error('ناقص: ' + miss.join('، '));
       const taken = db.customers.find((x) => x.status !== 'rejected' && normPhone(x.phone) === normPhone(phone));
       if (taken) throw new Error(`رقم التليفون ده متسجل لعميل تاني (${taken.name})`);
@@ -406,7 +413,8 @@ export function DemoBackend() {
       const debt_type = owner?.rep_type || 'retail';
       const agency_id = owner?.agency_id || null;
       // a rep's new customer is a coding request: it waits for someone with the coding permission
-      const coded = m.role === 'admin' && hasPerm(m, 'coding');
+      const st = settingsOf(demoSettings());
+      const coded = (m.role === 'admin' && hasPerm(m, 'coding')) || !st.coding_required;
       const c = { id: 'c-' + uid(), rep_id: m.role === 'admin' && rep_id ? rep_id : m.id, name: name.trim(), owner_name: (owner_name || '').trim(), phone: (phone || '').trim(), location: (location || '').trim(), photo, debt_type, agency_id,
         code: coded ? nextCode() : null, status: coded ? 'approved' : 'pending', opening_amount: opening > 0 ? opening : 0, opening_date: opening_date || null, created_at: new Date().toISOString(), created_by: m.id };
       db.customers.push(c);
@@ -419,7 +427,7 @@ export function DemoBackend() {
       const c = db.customers.find((x) => x.id === id);
       if (!c || c.status !== 'pending' || !repVisible(m, c.rep_id)) throw new Error('الطلب ده اتراجع قبل كده');
       if (approve) {
-        const miss = missingFor(c); if (miss.length) throw new Error('مينفعش يتكوّد، ناقص: ' + miss.join('، '));
+        const miss = missingFor(c, settingsOf(demoSettings())); if (miss.length) throw new Error('مينفعش يتكوّد، ناقص: ' + miss.join('، '));
         const k = String(code || '').trim(); if (!k) throw new Error('اكتب كود العميل');
         if (db.customers.some((x) => x.code === k)) throw new Error('الكود ده متسجل لعميل تاني');
         c.status = 'approved'; c.code = k;
@@ -548,6 +556,7 @@ export async function SupabaseBackend() {
       fail(error); return done(data);
     },
     async setPassword(id, password) { const { error } = await sb.rpc('admin_set_password', { p_id: id, p_password: password }); fail(error); },
+    async setSetting(key, value) { const { data, error } = await sb.from('app_settings').update({ value: !!value }).eq('key', key).select('key'); fail(error); if (!data?.length) throw new Error('للمدير العام بس'); changed(); },
     async signOut() { await sb.auth.signOut(); },
     async loadAll() {
       // Only recent months are loaded; older history comes as carried balances (unpaid invoices + credit), so the
@@ -555,7 +564,7 @@ export async function SupabaseBackend() {
       const cut = new Date(); cut.setHours(0, 0, 0, 0); cut.setDate(1); cut.setMonth(cut.getMonth() - CARRY_MONTHS);
       const iso = cut.toISOString();
       const carriedP = (async () => { const out = []; for (let from = 0; ; from += 1000) { const { data, error } = await sb.rpc('carried_balances', { p_before: iso }).range(from, from + 999); fail(error); out.push(...data); if (data.length < 1000) break; } return out; })();
-      const [agencies, profiles, customers, recent, closings, receipts, cash_closings, carried] = await Promise.all([fetchAll('agencies', 'name'), fetchAll('profiles', 'created_at'), fetchAll('customers', 'created_at'), fetchAll('transactions', 'occurred_at', (q) => q.or(`occurred_at.gte.${iso},status.eq.pending`)), fetchAll('day_closings', 'day'), fetchAll('cash_receipts', 'created_at'), fetchAll('cash_closings', 'created_at'), carriedP]);
+      const [agencies, profiles, customers, recent, closings, receipts, cash_closings, carried, settingsRes] = await Promise.all([fetchAll('agencies', 'name'), fetchAll('profiles', 'created_at'), fetchAll('customers', 'created_at'), fetchAll('transactions', 'occurred_at', (q) => q.or(`occurred_at.gte.${iso},status.eq.pending`)), fetchAll('day_closings', 'day'), fetchAll('cash_receipts', 'created_at'), fetchAll('cash_closings', 'created_at'), carriedP, sb.from('app_settings').select('*')]);
       const repOf = new Map(customers.map((c) => [c.id, c.rep_id])), lastSeen = new Set();
       const carry = [];
       for (const x of carried) {
@@ -564,7 +573,7 @@ export async function SupabaseBackend() {
         else if (x.kind !== 'last') carry.push({ ...base, id: 'carry-' + x.tx_id, kind: x.kind, invoice_no: x.invoice_no, amount: Number(x.amount), occurred_at: x.occurred_at, created_at: x.occurred_at });
         if (x.last_collection && !lastSeen.has(x.customer_id)) { lastSeen.add(x.customer_id); carry.push({ ...base, id: 'carry-lc-' + x.customer_id, kind: 'collection', amount: 0, occurred_at: x.last_collection, created_at: x.last_collection }); }
       }
-      return { agencies, profiles, customers, transactions: [...carry, ...recent], closings, receipts, cash_closings };
+      return { agencies, profiles, customers, transactions: [...carry, ...recent], closings, receipts, cash_closings, app_settings: settingsRes.data || [] };
     },
     async photoUrl(c) { if (!c?.photo) return null; if (c.photo.startsWith('data:')) return c.photo; const { data } = await sb.storage.from('shop-photos').createSignedUrl(c.photo, 3600); return data?.signedUrl || null; },
     async addCustomer(c) {

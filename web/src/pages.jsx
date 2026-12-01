@@ -216,11 +216,11 @@ function ShopPhoto({ c, className }) {
 }
 
 function CodingRow({ c }) {
-  const { api, nameOf, toast, can, data, go } = useApp();
+  const { api, nameOf, toast, can, data, go, settings } = useApp();
   const next = String(Math.max(1000, ...data.customers.map((x) => Number(x.code) || 0)) + 1);
   const [code, setCode] = useState(next);
   const [busy, setBusy] = useState(false);
-  const miss = missingFor(c);
+  const miss = missingFor(c, settings);
   const act = async (ok) => { setBusy(true); try { await api.codeCustomer(c.id, ok, code); toast(ok ? `اتكوّد ${c.name} بكود ${code}` : `اترفض طلب ${c.name}`); } catch (e) { toast(e.message, 'err'); } finally { setBusy(false); } };
   return <div className="flex flex-wrap items-center gap-4 rounded-lg border p-4" data-coding={c.id}>
     {c.photo ? <ShopPhoto c={c} className="size-14" /> : <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-full bg-brand-soft text-brand"><UserPlus className="size-4" /></span>}
@@ -618,6 +618,23 @@ function ResetPassword({ p, onCreds, className }) {
   return <Button size="sm" variant="ghost" disabled={busy} onClick={go} className={className}>كلمة مرور جديدة</Button>;
 }
 
+function RulesCard() {
+  const { api, settings, toast } = useApp();
+  const [busy, setBusy] = useState('');
+  const flip = async (k) => { setBusy(k); try { await api.setSetting(k, !settings[k]); } catch (e) { toast(e.message, 'err'); } finally { setBusy(''); } };
+  const row = (k, label) => <label key={k} className="flex items-center justify-between gap-3 rounded-md border px-3 py-2.5" data-setting={k}>
+    <span className="text-sm font-medium">{label}</span>
+    <button type="button" role="switch" aria-checked={!!settings[k]} disabled={busy === k} onClick={() => flip(k)}
+      className={cn('flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 transition-colors disabled:opacity-50', settings[k] ? 'justify-end bg-brand' : 'justify-start bg-muted-foreground/30')}>
+      <span className="size-5 rounded-full bg-white shadow" />
+    </button>
+  </label>;
+  return <Card data-rules>
+    <CardHeader><div><CardTitle>قواعد العملاء الجدد</CardTitle></div></CardHeader>
+    <CardContent className="grid gap-2 sm:grid-cols-2">{row('coding_required', 'التكويد إجباري')}{row('photo_required', 'صورة المحل إجباري')}</CardContent>
+  </Card>;
+}
+
 export function SettingsPage() {
   const { raw, owner, api, toast } = useApp();
   const [creds, setCreds] = useState(null);
@@ -629,6 +646,7 @@ export function SettingsPage() {
   return <>
     <CredsCard creds={creds} onClose={() => setCreds(null)} />
     <AddUserCard onCreated={show} />
+    <RulesCard />
     <Card>
       <CardHeader><div><CardTitle>المديرين</CardTitle></div></CardHeader>
       <CardContent className="grid gap-3">

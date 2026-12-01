@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, useCallback } from 'react';
-import { LIVE, TERM_DAYS, DemoBackend, SupabaseBackend, analyzeCustomer, repSummary, KIND, money, isOwner, hasPerm, dayKey, openDay, unclosedDay } from './core.js';
+import { LIVE, TERM_DAYS, DemoBackend, SupabaseBackend, analyzeCustomer, repSummary, KIND, money, isOwner, hasPerm, dayKey, openDay, unclosedDay, settingsOf } from './core.js';
 import { useToast } from '../components/ui.jsx';
 import { notify, permission, onTarget, peekTarget, takeTarget } from './notify.js';
 
@@ -192,6 +192,7 @@ export function AppProvider({ children }) {
 
   const can = useCallback((k) => hasPerm(me, k), [me]);
   const myDay = me?.role === 'rep' ? openDay(raw.closings, raw.transactions, me.id) : null;
-  const value = { api, boot, me, owner, can, myDay, overLimit, idleReps, unclosedReps, cashReports, data, raw, agencies, agency: activeAgency, setAgency, agencyName, stats, reps, overdue, live, view, stack, go, back, nav, signIn, signOut, reload, nameOf, summaryOf, toast };
+  const settings = useMemo(() => settingsOf(raw.app_settings), [raw.app_settings]);
+  const value = { settings, api, boot, me, owner, can, myDay, overLimit, idleReps, unclosedReps, cashReports, data, raw, agencies, agency: activeAgency, setAgency, agencyName, stats, reps, overdue, live, view, stack, go, back, nav, signIn, signOut, reload, nameOf, summaryOf, toast };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

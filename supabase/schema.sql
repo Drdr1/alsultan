@@ -204,7 +204,7 @@ begin
   new.created_at := now();
   new.opening_amount := greatest(coalesce(new.opening_amount, 0), 0);
   new.reviewed_by := null; new.reviewed_at := null;
-  if me.role = 'admin' and public.has_perm('coding') then
+  if (me.role = 'admin' and public.has_perm('coding')) or not public.setting_on('coding_required') then
     new.status := 'approved';
     new.code := coalesce(nullif(trim(new.code), ''), public.next_customer_code());
   else
@@ -465,17 +465,41 @@ create trigger closings_no_delete before delete on public.day_closings for each 
 
 -- Add customer in one call (p_debt_type is ignored: the type follows the rep).
 -- From a rep it becomes a coding request; the opening balance is kept and posted when the customer gets a code.
+-- ---------------------------------------------------------------------
+-- App switches the owners flip in the app (الإعدادات والصلاحيات). Start: no coding and no shop photo required,
+-- so reps can add many traders fast (Sayed 2026-12-01); turn both on later.
+-- ---------------------------------------------------------------------
+create table if not exists public.app_settings (
+  key text primary key, value jsonb not null, updated_at timestamptz not null default now(), updated_by uuid
+);
+insert into public.app_settings (key, value) values ('coding_required', 'false'), ('photo_required', 'false') on conflict (key) do nothing;
+alter table public.app_settings enable row level security;
+drop policy if exists app_settings_select on public.app_settings;
+create policy app_settings_select on public.app_settings for select to authenticated using (true);
+drop policy if exists app_settings_update on public.app_settings;
+create policy app_settings_update on public.app_settings for update to authenticated using (public.is_owner()) with check (public.is_owner());
+create or replace function public.app_settings_stamp() returns trigger language plpgsql as $$
+begin new.updated_at := now(); new.updated_by := auth.uid(); return new; end $$;
+drop trigger if exists app_settings_stamp on public.app_settings;
+create trigger app_settings_stamp before update on public.app_settings for each row execute function public.app_settings_stamp();
+do $$ begin
+  alter publication supabase_realtime add table public.app_settings;
+exception when duplicate_object or undefined_object then null; end $$;
+create or replace function public.setting_on(k text) returns boolean
+language sql stable security definer set search_path = public as $$
+  select coalesce((select value = 'true'::jsonb from public.app_settings where key = k), true);
+$$;
+
 drop function if exists public.add_customer(text, text, text, text, numeric, timestamptz, uuid);
 -- A customer can only be coded (activated) when everything is filled in, shop photo included.
 create or replace function public.customer_missing(c public.customers) returns text
-language sql immutable as $$
+language sql stable as $$
   select nullif(concat_ws('، ',
     case when coalesce(trim(c.name), '') = '' then 'اسم المحل' end,
     case when coalesce(trim(c.owner_name), '') = '' then 'اسم صاحب المحل' end,
     case when coalesce(trim(c.phone), '') = '' then 'التليفون' end,
-    case when coalesce(trim(c.location), '') = '' then 'العنوان' end), '')
-  -- shop photo optional for the first months (Sayed 2026-12-01). To require it again add:
-  --   case when coalesce(c.photo, '') = '' then 'صورة المحل' end
+    case when coalesce(trim(c.location), '') = '' then 'العنوان' end,
+    case when coalesce(c.photo, '') = '' and public.setting_on('photo_required') then 'صورة المحل' end), '')
 $$;
 
 -- One phone number = one customer (compared by digits; +20 / 0020 means 0).
@@ -840,3 +864,4 @@ begin
   if not found then raise exception 'الحساب مش موجود'; end if;
   delete from auth.refresh_tokens where user_id::text = p_id::text; -- log the old sessions out
 end $$;
+

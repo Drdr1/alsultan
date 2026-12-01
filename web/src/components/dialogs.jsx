@@ -1,6 +1,6 @@
 import { createContext, useContext, useState } from 'react';
 import { CalendarClock, Camera } from './icons.jsx';
-import { normPhone, money, parseAmount, fmtDate, TERM_DAYS, DAY, openDay, PHOTO_REQUIRED } from '../lib/core.js';
+import { normPhone, money, parseAmount, fmtDate, TERM_DAYS, DAY, openDay } from '../lib/core.js';
 import { useApp } from '../lib/store.jsx';
 import { Dialog, Button, Input, MoneyInput, Select, Textarea, Field, FormError, useSubmit, Segmented, cn } from './ui.jsx';
 
@@ -109,10 +109,10 @@ async function shrink(file, max = 900) {
     return cv.toDataURL('image/jpeg', 0.65);
   } finally { URL.revokeObjectURL(url); }
 }
-function PhotoPicker({ value, onChange }) {
+function PhotoPicker({ value, onChange, required }) {
   const [err, setErr] = useState('');
   const pick = async (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (!f) return; try { setErr(''); onChange(await shrink(f)); } catch { setErr('الصورة مش واضحة، جرّب تاني'); } };
-  return <div className="grid gap-1.5 text-[0.875rem] font-medium">{PHOTO_REQUIRED ? 'صورة المحل' : 'صورة المحل (اختياري)'}
+  return <div className="grid gap-1.5 text-[0.875rem] font-medium">{required ? 'صورة المحل' : 'صورة المحل (اختياري)'}
     <label className={cn('relative flex cursor-pointer items-center justify-center overflow-hidden rounded-md border border-dashed bg-muted/40 text-sm text-muted-foreground hover:bg-muted', value ? 'h-40' : 'h-24')}>
       {value ? <img src={value} alt="صورة المحل" className="size-full object-cover" /> : <span className="inline-flex items-center gap-2"><Camera className="size-5" />صوّر المحل</span>}
       {value && <span className="absolute bottom-2 end-2 rounded bg-black/60 px-2 py-1 text-xs text-white">تغيير</span>}
@@ -123,8 +123,8 @@ function PhotoPicker({ value, onChange }) {
 }
 
 function AddCustomerDialog({ onClose }) {
-  const { api, data, toast, me, can } = useApp();
-  const direct = me.role === 'admin' && can('coding');
+  const { api, data, toast, me, can, settings } = useApp();
+  const direct = (me.role === 'admin' && can('coding')) || !settings.coding_required;
   const today = new Date().toISOString().slice(0, 10), minD = new Date(Date.now() - 365 * DAY).toISOString().slice(0, 10);
   const [name, setName] = useState(''); const [phone, setPhone] = useState(''); const [photo, setPhoto] = useState(null);
   const dupPhone = normPhone(phone).length > 6 ? data.customers.find((c) => normPhone(c.phone) === normPhone(phone)) : null;
@@ -135,7 +135,7 @@ function AddCustomerDialog({ onClose }) {
     if (!String(fd.get('phone') || '').trim()) throw new Error('اكتب رقم التليفون');
     if (dupPhone) throw new Error('رقم التليفون ده متسجل لعميل تاني');
     if (!String(fd.get('location') || '').trim()) throw new Error('اكتب العنوان');
-    if (PHOTO_REQUIRED && !photo) throw new Error('صوّر المحل');
+    if (settings.photo_required && !photo) throw new Error('صوّر المحل');
     const opening = fd.get('opening') ? parseAmount(fd.get('opening')) : 0;
     if (!(opening >= 0)) throw new Error('الرصيد لازم يكون رقم');
     const d = fd.get('opening_date');
@@ -152,7 +152,7 @@ function AddCustomerDialog({ onClose }) {
         <Field label="رقم التليفون"><Input name="phone" inputMode="tel" dir="ltr" required value={phone} onChange={(e) => setPhone(e.target.value)} /></Field>
         <Field label="العنوان"><Input name="location" placeholder="المنطقة - الشارع" required /></Field>
       </div>
-      <PhotoPicker value={photo} onChange={setPhoto} />
+      <PhotoPicker value={photo} onChange={setPhoto} required={settings.photo_required} />
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="الرصيد الحالي (عليه كام)"><MoneyInput name="opening" placeholder="0" className="text-end" /></Field>
         <Field label="تاريخ أقدم فاتورة مفتوحة"><Input name="opening_date" type="date" defaultValue={today} min={minD} max={today} /></Field>
