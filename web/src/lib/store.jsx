@@ -17,8 +17,11 @@ export function AppProvider({ children }) {
   const [agency, setAgencyState] = useState(() => { try { return sessionStorage.getItem('alsultan-agency') || 'all'; } catch { return 'all'; } });
   const setAgency = (a) => { setAgencyState(a); try { sessionStorage.setItem('alsultan-agency', a); } catch { /* storage blocked */ } };
   const [live, setLive] = useState('SUBSCRIBED');
-  const [view, setView] = useState({ name: 'home' });
-  const [stack, setStack] = useState([]);
+  // keep the open page across a refresh (per tab)
+  const saved = useMemo(() => { try { return JSON.parse(sessionStorage.getItem('alsultan-view')) || null; } catch { return null; } }, []);
+  const [view, setView] = useState(saved?.view || { name: 'home' });
+  const [stack, setStack] = useState(saved?.stack || []);
+  useEffect(() => { try { sessionStorage.setItem('alsultan-view', JSON.stringify({ view, stack })); } catch { /* storage blocked */ } }, [view, stack]);
   const [tick, setTick] = useState(0);
   // Owner (Sayed, Mohamed): every agency. Manager: only the agencies in the scopes an owner gave him.
   const owner = isOwner(me);

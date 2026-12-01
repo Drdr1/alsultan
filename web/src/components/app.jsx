@@ -22,7 +22,7 @@ export function Money({ v, className, cur = true }) {
 
 export function StatCard({ icon: Icon, label, value, sub, tone = 'default' }) {
   const t = { default: 'bg-muted text-foreground', success: 'bg-success-soft text-success', danger: 'bg-danger-soft text-danger', brand: 'bg-brand-soft text-brand', warning: 'bg-warning-soft text-warning' }[tone];
-  return <Card className={cn('p-4 md:p-5', tone === 'danger' && 'border-danger/30')}>
+  return <Card className="p-4 md:p-5">
     <div className="flex items-center justify-between gap-3">
       <span className="text-[0.875rem] font-medium leading-snug text-muted-foreground">{label}</span>
       <span className={cn('max-sm:hidden inline-flex size-8 items-center justify-center rounded-lg md:size-10', t)}><Icon className="size-[18px] md:size-[22px]" /></span>
@@ -66,8 +66,8 @@ export function CustomerTable({ list, showRep = false, onCollect, initialQuery =
         <Table>
           <THead><TR className="bg-muted/40 hover:bg-muted/40"><TH>العميل</TH>{showRep && <TH>المندوب</TH>}<TH className="text-end">الرصيد المستحق</TH><TH className="text-end">تحصيل الشهر</TH><TH>حالة الأجل</TH><TH className="w-0" /></TR></THead>
           <TBody>{rows.map((c) => { const s = stats.get(c.id); return (
-            <TR key={c.id} onClick={() => go({ name: 'customer', id: c.id })} className={cn('cursor-pointer', s.overdue ? 'bg-danger-soft/60 hover:bg-danger-soft' : 'hover:bg-muted/50')}>
-              <TD><div className="flex items-center gap-3"><Avatar name={initials(c.name)} tone={s.overdue ? 'danger' : 'default'} /><div className="min-w-0"><div className={cn('font-medium', s.overdue && 'text-danger')}>{c.name}</div><div className="text-xs text-muted-foreground">{[c.code && 'كود ' + c.code, c.owner_name, c.location].filter(Boolean).join(' · ')}{c.phone && <> · <span dir="ltr">{c.phone}</span></>}</div></div></div></TD>
+            <TR key={c.id} onClick={() => go({ name: 'customer', id: c.id })} className="cursor-pointer hover:bg-muted/50">
+              <TD><div className="flex items-center gap-3"><Avatar name={initials(c.name)} tone="default" /><div className="min-w-0"><div className="font-medium">{c.name}</div><div className="text-xs text-muted-foreground">{[c.code && 'كود ' + c.code, c.owner_name, c.location].filter(Boolean).join(' · ')}{c.phone && <> · <span dir="ltr">{c.phone}</span></>}</div></div></div></TD>
               {showRep && <TD className="text-muted-foreground"><div>{nameOf(c.rep_id)}</div><div className="text-xs">{[TYPE[repType(c.rep_id)], agencyName(data.profiles.find((p) => p.id === c.rep_id)?.agency_id)].filter(Boolean).join(' · ')}</div></TD>}
               <TD className={cn('text-end font-semibold tnum', s.overdue && 'text-danger')}>{money(s.balance)}</TD>
               <TD className="text-end tnum text-muted-foreground">{s.monthCollected ? money(s.monthCollected) : '—'}</TD>
@@ -78,10 +78,10 @@ export function CustomerTable({ list, showRep = false, onCollect, initialQuery =
       </div>
       {/* mobile list */}
       <ul className="grid gap-2 px-4 md:hidden">{rows.map((c) => { const s = stats.get(c.id); return (
-        <li key={c.id} onClick={() => go({ name: 'customer', id: c.id })} className={cn('cursor-pointer rounded-lg border p-3.5', s.overdue ? 'border-danger/30 bg-danger-soft/60' : 'bg-card')}>
+        <li key={c.id} onClick={() => go({ name: 'customer', id: c.id })} className="cursor-pointer rounded-lg border bg-card p-3.5">
           <div className="flex items-start gap-3">
-            <Avatar name={initials(c.name)} tone={s.overdue ? 'danger' : 'default'} />
-            <div className="min-w-0 flex-1"><div className={cn('truncate font-medium', s.overdue && 'text-danger')}>{c.name}</div><div className="truncate text-xs text-muted-foreground">{[showRep && nameOf(c.rep_id), c.code && 'كود ' + c.code, c.owner_name, c.location].filter(Boolean).join(' · ')}</div></div>
+            <Avatar name={initials(c.name)} tone="default" />
+            <div className="min-w-0 flex-1"><div className="truncate font-medium">{c.name}</div><div className="truncate text-xs text-muted-foreground">{[showRep && nameOf(c.rep_id), c.code && 'كود ' + c.code, c.owner_name, c.location].filter(Boolean).join(' · ')}</div></div>
             <div className={cn('tnum text-base font-semibold', s.overdue && 'text-danger')}>{money(s.balance)}</div>
           </div>
           <div className="mt-3 flex items-center justify-between gap-2">
