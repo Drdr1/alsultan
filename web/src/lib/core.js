@@ -540,7 +540,12 @@ export async function SupabaseBackend() {
   const done = (x) => { changed(); return x; };
   return {
     mode: 'live',
-    async session() { const { data } = await sb.auth.getSession(); return data.session ? profileOf(data.session.user.id) : null; },
+    async session() {
+      const { data } = await sb.auth.getSession(); if (!data.session) return null;
+      const { data: p, error } = await sb.from('profiles').select('*').eq('id', data.session.user.id).maybeSingle(); fail(error);
+      if (!p) await sb.auth.signOut(); // account removed (e.g. test accounts remade): back to the login page
+      return p || null;
+    },
     async signIn(u, p) {
       const { data, error } = await sb.auth.signInWithPassword({ email: email(u), password: p });
       if (error) throw new Error('اسم المستخدم أو كلمة المرور غلط');
