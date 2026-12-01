@@ -213,6 +213,14 @@ declare t uuid := (select id from public.agencies where name = 'تايجر'); m 
 begin
   tb := jsonb_build_array(jsonb_build_object('agency_id', t, 'rep_type', 'retail'), jsonb_build_object('agency_id', t, 'rep_type', 'wholesale'));
   mb := jsonb_build_array(jsonb_build_object('agency_id', m, 'rep_type', 'retail'), jsonb_build_object('agency_id', m, 'rep_type', 'wholesale'));
+  -- a t.* account made earlier through the old sign-up page is inactive with no name: remake it
+  create temp table _old on commit drop as select id from public.profiles p where p.username like 't.%' and not p.active
+    and not exists (select 1 from public.customers c where c.rep_id = p.id) and not exists (select 1 from public.transactions x where x.rep_id = p.id);
+  perform set_config('session_replication_role', 'replica', true);
+  delete from public.profiles where id in (select id from _old);
+  delete from auth.identities where user_id in (select id from _old);
+  delete from auth.users where id in (select id from _old);
+  perform set_config('session_replication_role', 'origin', true);
   if not exists (select 1 from public.profiles where username = 't.rep1') then perform private.create_user('t.rep1', 'test1234', 'مندوب تجربة 1', 'alsultan.app', 'rep', t, 'retail', 10000); end if;
   if not exists (select 1 from public.profiles where username = 't.rep2') then perform private.create_user('t.rep2', 'test1234', 'مندوب تجربة 2', 'alsultan.app', 'rep', t, 'wholesale', 50000); end if;
   if not exists (select 1 from public.profiles where username = 't.rep3') then perform private.create_user('t.rep3', 'test1234', 'مندوب تجربة 3', 'alsultan.app', 'rep', m, 'retail', 50000); end if;
