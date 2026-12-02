@@ -300,12 +300,12 @@ export function RepDetail({ id }) {
     </div>
     <div className="grid gap-6 xl:grid-cols-5">
       <div className="xl:col-span-2"><CreditCard sum={s} title={`${r.full_name} · ${REP_TYPE[r.rep_type] || 'مندوب'}${agencyName(r.agency_id) ? ' · ' + agencyName(r.agency_id) : ''}`}>
-        <form onSubmit={submit} className="mt-5 grid gap-2 border-t pt-4">
+        {can('credit') && <><form onSubmit={submit} className="mt-5 grid gap-2 border-t pt-4">
           <div className="flex flex-wrap items-end gap-2"><div className="flex-[1_1_140px]"><Field label={can('credit') ? 'حد الائتمان' : 'حد الائتمان (للمحاسب بس)'}><MoneyInput name="limit" className="text-end" defaultValue={money(r.credit_limit)} disabled={!can('credit')} /></Field></div><div className="flex-[1_1_110px]"><Field label="نوع المندوب"><Select name="rep_type" defaultValue={r.rep_type || 'retail'}><option value="retail">قطاعي</option><option value="wholesale">جملة</option></Select></Field></div><div className="flex-[1_1_110px]"><Field label="التوكيل"><Select name="agency_id" defaultValue={r.agency_id || agency}>{agencies.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Select></Field></div><Button type="submit" variant="outline" disabled={busy}>حفظ</Button></div>
           <FormError>{error}</FormError>
         </form>
         <div className="mt-4 border-t pt-4">{confirmStop ? <div className="flex flex-wrap items-center gap-2 text-sm"><span className="flex-1">إيقاف الحساب يمنع المندوب من الدخول. متأكد؟</span><Button size="sm" variant="danger" onClick={async () => { await api.updateProfile(id, { active: false }); toast('تم إيقاف حساب ' + r.full_name); back(); }}>إيقاف</Button><Button size="sm" variant="outline" onClick={() => setConfirmStop(false)}>إلغاء</Button></div>
-          : <Button size="sm" variant="danger-outline" onClick={() => setConfirmStop(true)}><Lock />إيقاف حساب المندوب</Button>}</div>
+          : <Button size="sm" variant="danger-outline" onClick={() => setConfirmStop(true)}><Lock />إيقاف حساب المندوب</Button>}</div></>}
       </CreditCard></div>
       <div className="xl:col-span-3"><TrendCard txs={data.transactions.filter((t) => t.rep_id === id)} /></div>
     </div>

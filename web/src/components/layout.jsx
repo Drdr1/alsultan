@@ -78,7 +78,7 @@ function useNav() {
     ['approvals', ClipboardCheck, 'الطلبات', data.transactions.filter((t) => t.status === 'pending').length + data.customers.filter((c) => c.status === 'pending').length, 'warning'],
     ['report', CalendarDays, 'النتيجة اليومية', 0],
     ...(owner || can('cash') ? [['cash', Wallet, 'الخزنة', waiting, 'warning']] : []),
-    ['accounts', UserPlus, 'حسابات جديدة', raw.profiles.filter((r) => r.role === 'rep' && !r.active).length, 'brand'],
+    ...(owner ? [['accounts', UserPlus, 'حسابات جديدة', raw.profiles.filter((r) => r.role === 'rep' && !r.active).length, 'brand']] : []),
     ...(owner ? [['settings', Settings, 'الإعدادات والصلاحيات', 0]] : []),
   ];
   return [['home', Home, 'الرئيسية', 0], ['overdue', AlertTriangle, 'المتأخرين', overdue.length, 'danger']];

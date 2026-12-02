@@ -133,6 +133,8 @@ begin
     if not public.can_manage_rep(old.id) then raise exception 'الحساب ده مش في صلاحياتك'; end if;
     if new.role <> old.role or new.scopes is distinct from old.scopes or new.title is distinct from old.title or new.perms is distinct from old.perms then raise exception 'الصلاحيات بيحددها المدير العام بس'; end if;
     if not public.in_my_scopes(new.agency_id, new.rep_type) then raise exception 'مينفعش تنقل مندوب لحاجة مش في صلاحياتك'; end if;
+    -- rep type / agency / stopping an account: owners and the accountant ('credit') only; supervisors just view
+    if not public.has_perm('credit') and (new.rep_type is distinct from old.rep_type or new.agency_id is distinct from old.agency_id or new.active is distinct from old.active) then raise exception 'التعديل ده للمحاسب والمدير العام بس'; end if;
   end if;
   -- credit limits: only owners and whoever has the 'credit' permission (the branch accountant)
   if auth.uid() is not null and new.credit_limit is distinct from old.credit_limit and not public.has_perm('credit') then
