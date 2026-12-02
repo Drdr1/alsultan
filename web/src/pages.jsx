@@ -85,14 +85,14 @@ function useSums() {
 }
 
 export function AdminHome() {
-  const { me, data, raw, overdue, stats, go, nav, nameOf, reps, agencies, agency } = useApp();
+  const { me, data, raw, overdue, stats, go, nav, nameOf, reps, agencies, agency, can, owner } = useApp();
   const sums = useSums();
   const sumWhere = (f) => money(sums.filter(({ r }) => f(r)).reduce((a, { s }) => a + s.total, 0));
   const totalSub = `قطاعي ${sumWhere((r) => r.rep_type !== 'wholesale')} · جملة ${sumWhere((r) => r.rep_type === 'wholesale')}`;
   const total = sums.reduce((a, x) => a + x.s.total, 0), month = sums.reduce((a, x) => a + x.s.month, 0);
   const stopped = sums.filter((x) => x.s.over).length;
   const overdueAmt = overdue.reduce((a, c) => a + stats.get(c.id).balance, 0);
-  const pendTx = data.transactions.filter((t) => t.status === 'pending').length + data.customers.filter((c) => c.status === 'pending').length, pendAcc = raw.profiles.filter((r) => r.role === 'rep' && !r.active).length;
+  const pendTx = (can('review') ? data.transactions.filter((t) => t.status === 'pending').length : 0) + (can('coding') ? data.customers.filter((c) => c.status === 'pending').length : 0), pendAcc = owner ? raw.profiles.filter((r) => r.role === 'rep' && !r.active).length : 0;
   const todayKey = dayKey(); const todayCol = data.transactions.filter((t) => t.kind === 'collection' && t.status === 'approved' && dayKey(t.occurred_at) === todayKey).reduce((a, t) => a + Number(t.amount), 0);
   const recent = data.transactions.filter((t) => t.status === 'approved' && t.kind === 'collection').sort((a, b) => new Date(b.occurred_at) - new Date(a.occurred_at)).slice(0, 6);
   const [q, setQ] = useState('');
@@ -238,16 +238,17 @@ function CodingRow({ c }) {
 }
 
 export function ApprovalsPage() {
-  const { data } = useApp();
+  const { data, can } = useApp();
+  if (!can('review') && !can('coding')) return <Empty icon={Lock} title="الصفحة دي مش في صلاحياتك" />;
   const pending = data.transactions.filter((t) => t.status === 'pending');
   const coding = data.customers.filter((c) => c.status === 'pending');
   const done = data.transactions.filter((t) => (t.kind === 'correction' || t.kind === 'return') && t.status !== 'pending' && t.reviewed_at).sort((a, b) => new Date(b.reviewed_at || b.created_at) - new Date(a.reviewed_at || a.created_at)).slice(0, 20);
   return <>
-    <Card><CardHeader><div><CardTitle>تكويد عملاء جدد</CardTitle></div></CardHeader>
-      <CardContent className="grid gap-3">{coding.length ? coding.map((c) => <CodingRow key={c.id} c={c} />) : <Empty icon={UserPlus} title="مفيش طلبات تكويد" />}</CardContent></Card>
-    <Card><CardHeader><div><CardTitle>تصحيحات ومرتجعات</CardTitle></div></CardHeader>
+    {can('coding') && <Card><CardHeader><div><CardTitle>تكويد عملاء جدد</CardTitle></div></CardHeader>
+      <CardContent className="grid gap-3">{coding.length ? coding.map((c) => <CodingRow key={c.id} c={c} />) : <Empty icon={UserPlus} title="مفيش طلبات تكويد" />}</CardContent></Card>}
+    {can('review') && <><Card><CardHeader><div><CardTitle>تصحيحات ومرتجعات</CardTitle></div></CardHeader>
       <CardContent className="grid gap-3">{pending.length ? pending.map((t) => <RequestRow key={t.id} t={t} />) : <Empty icon={ClipboardCheck} title="لا توجد طلبات معلقة" />}</CardContent></Card>
-    {done.length > 0 && <Card><CardHeader><CardTitle>سجل المراجعات</CardTitle></CardHeader><CardContent className="grid gap-3">{done.map((t) => <RequestRow key={t.id} t={t} />)}</CardContent></Card>}
+    {done.length > 0 && <Card><CardHeader><CardTitle>سجل المراجعات</CardTitle></CardHeader><CardContent className="grid gap-3">{done.map((t) => <RequestRow key={t.id} t={t} />)}</CardContent></Card>}</>}
   </>;
 }
 

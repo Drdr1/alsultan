@@ -75,7 +75,7 @@ function useNav() {
     ['reps', Users, 'المناديب', 0],
     ['customers', Store, 'العملاء', 0],
     ['overdue', AlertTriangle, 'المتأخرين', overdue.length, 'danger'],
-    ['approvals', ClipboardCheck, 'الطلبات', data.transactions.filter((t) => t.status === 'pending').length + data.customers.filter((c) => c.status === 'pending').length, 'warning'],
+    ...(can('review') || can('coding') ? [['approvals', ClipboardCheck, 'الطلبات', (can('review') ? data.transactions.filter((t) => t.status === 'pending').length : 0) + (can('coding') ? data.customers.filter((c) => c.status === 'pending').length : 0), 'warning']] : []),
     ['report', CalendarDays, 'النتيجة اليومية', 0],
     ...(owner || can('cash') ? [['cash', Wallet, 'الخزنة', waiting, 'warning']] : []),
     ...(owner ? [['accounts', UserPlus, 'حسابات جديدة', raw.profiles.filter((r) => r.role === 'rep' && !r.active).length, 'brand']] : []),
