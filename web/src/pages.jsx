@@ -685,13 +685,12 @@ export function ReportPage() {
     const waitCash = cls.some((x) => Number(x.collections) > 0.009 && !rcs.some((y) => y.closing_id === x.id));
     const asOf = (x) => new Date(x.created_at).getTime() < end;
     const custody = custodyOf(data.closings.filter(asOf), rcs.filter(asOf), r.id);
-    // collection shown = what really came in: a closing's unpaid part (custody) is taken out of its day,
-    // and counted on the day the rep pays it (listed apart, under عهدة)
+    // custody paid back that day is listed apart (tab عهدة); collection stays the full amount, الخزنة = what really came in
     const short = cls.filter((x) => rcs.some((y) => y.closing_id === x.id)).reduce((a, x) => a + Math.max(0, Number(x.collections) - receivedOf(rcs, x.id)), 0);
     const paidRc = rcs.filter((x) => x.rep_id === r.id && !x.closing_id && dayKey(x.created_at) === day);
     const paid = paidRc.reduce((a, x) => a + Number(x.cash) + Number(x.wallet), 0);
     const limit = Number(r.credit_limit) || 0;
-    return { r, total, limit, over: total > limit, pct: limit ? total / limit : 0, inv: sum('invoice'), col: sum('collection') - short + paid, short, paid, paidRc, ret: sum('return'), td, moves: td.filter((t) => t.kind === 'invoice' || t.kind === 'collection').length, closing, got, waitCash, custody };
+    return { r, total, limit, over: total > limit, pct: limit ? total / limit : 0, inv: sum('invoice'), col: sum('collection'), short, paid, paidRc, ret: sum('return'), td, moves: td.filter((t) => t.kind === 'invoice' || t.kind === 'collection').length, closing, got, waitCash, custody };
   }).sort((a, b) => b.pct - a.pct);
   const tot = (k) => rows.reduce((a, x) => a + (typeof k === 'function' ? k(x) : x[k]), 0);
   const total = tot('total'), col = tot('col'), remitted = tot('got');
@@ -706,7 +705,7 @@ export function ReportPage() {
   const custName = (id) => data.customers.find((c) => c.id === id)?.name || '—';
   const time = (x) => new Intl.DateTimeFormat('ar-EG-u-nu-latn', { hour: 'numeric', minute: '2-digit' }).format(new Date(x));
   const list = tab === 'customers' || tab === 'custody' ? null : dayTx.filter((t) => t.kind === tab);
-  const shorts = rows.filter((x) => x.short > 0.009), paidList = rows.flatMap((x) => x.paidRc).sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+  const paidList = rows.flatMap((x) => x.paidRc).sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
   const [backing, setBacking] = useState(false);
   const backup = async () => {
     setBacking(true);
@@ -790,8 +789,7 @@ export function ReportPage() {
             <div className="truncate text-xs text-muted-foreground">{nameOf(t.rep_id)} · {time(t.created_at)}{t.invoice_no ? ` · فاتورة ${t.invoice_no}` : ''}</div></div>
           <div className={cn('tnum shrink-0 font-semibold', t.kind === 'collection' && 'text-success')}>{money(t.amount)}</div>
         </button>)}
-          {tab === 'collection' && shorts.map((x) => <div key={x.r.id} className="flex items-center gap-3 px-4 py-3 sm:px-6"><div className="min-w-0 flex-1"><div className="truncate font-medium">عهدة على {x.r.full_name}</div><div className="truncate text-xs text-muted-foreground">ما اتسلمتش مع التقفيل</div></div><div dir="ltr" className="tnum shrink-0 font-semibold text-danger">−{money(x.short)}</div></div>)}
-          <div className="flex items-center justify-between bg-muted/50 px-4 py-3 font-bold sm:px-6"><span>الإجمالي</span><span className="tnum">{money(list.reduce((a, t) => a + Number(t.amount), 0) - (tab === 'collection' ? tot('short') : 0))}</span></div></div>
+          <div className="flex items-center justify-between bg-muted/50 px-4 py-3 font-bold sm:px-6"><span>الإجمالي</span><span className="tnum">{money(list.reduce((a, t) => a + Number(t.amount), 0))}</span></div></div>
           : <Empty icon={CalendarDays} title="مفيش حركة" />)
           : tab === 'custody' ? (paidList.length ? <div className="divide-y">{paidList.map((x) => <div key={x.id} className="flex items-center gap-3 px-4 py-3 sm:px-6">
             <div className="min-w-0 flex-1"><div className="truncate font-medium">{nameOf(x.rep_id)}</div><div className="truncate text-xs text-muted-foreground">{['سداد عهدة', time(x.created_at), Number(x.wallet) > 0 && `فودافون ${money(x.wallet)}`, x.note].filter(Boolean).join(' · ')}</div></div>
