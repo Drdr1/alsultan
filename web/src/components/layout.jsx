@@ -199,10 +199,9 @@ export function Layout({ children }) {
         <AgencyPicker className="md:hidden" />
         {!stack.length && view.name === 'home' && <NotifyPrompt />}
         {children}
-        <footer className="print:hidden flex flex-wrap items-center justify-between gap-2 border-t pt-4 text-xs text-muted-foreground">
-          {api?.mode === 'demo' ? <><span className="inline-flex items-center gap-1.5"><Zap className="size-3.5 text-warning" />نسخة تجريبية: البيانات محفوظة على هذا الجهاز فقط.</span><button className="font-medium text-foreground hover:underline" onClick={() => api.resetDemo()}>استرجاع البيانات التجريبية</button></>
-            : <span className="inline-flex items-center gap-1.5"><Archive className="size-3.5" />كل الحركات محفوظة في الأرشيف ولا تُحذف.</span>}
-        </footer>
+        {api?.mode === 'demo' && <footer className="print:hidden flex flex-wrap items-center justify-between gap-2 border-t pt-4 text-xs text-muted-foreground">
+          <span className="inline-flex items-center gap-1.5"><Zap className="size-3.5 text-warning" />نسخة تجريبية: البيانات محفوظة على هذا الجهاز فقط.</span><button className="font-medium text-foreground hover:underline" onClick={() => api.resetDemo()}>استرجاع البيانات التجريبية</button>
+        </footer>}
       </main>
     </div>
 
