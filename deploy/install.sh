@@ -248,6 +248,7 @@ access_key_id = $KEY
 secret_access_key = $SEC
 endpoint = https://$ACC.r2.cloudflarestorage.com
 acl = private
+no_check_bucket = true
 CONF
 chmod 600 /root/.config/rclone/rclone.conf
 cat > /opt/alsultan/offsite.sh <<SH
@@ -257,7 +258,8 @@ for f in "\$@"; do rclone copy "\$f" r2:$BUCKET/; done
 rclone delete --min-age 30d r2:$BUCKET/
 SH
 chmod 700 /opt/alsultan/offsite.sh
-/usr/local/bin/alsultan-backup && rclone ls r2:$BUCKET/ | tail -3 && echo "OK: backups are copied to R2 every night"
+/usr/local/bin/alsultan-backup
+if rclone ls r2:$BUCKET/ 2>/dev/null | grep -q dump; then rclone ls r2:$BUCKET/ | tail -3; echo "OK: backups are copied to R2 every night"; else echo "FAILED: nothing reached R2. Check the keys (token needs Object Read & Write on this bucket) and run again."; exit 1; fi
 OS
 chmod +x /usr/local/bin/alsultan-testusers /usr/local/bin/alsultan-reset /usr/local/bin/alsultan-backup /usr/local/bin/alsultan-restore /usr/local/bin/alsultan-update /usr/local/bin/alsultan-offsite-setup
 echo "0 3 * * * root /usr/local/bin/alsultan-backup >> /var/log/alsultan-backup.log 2>&1" > /etc/cron.d/alsultan-backup
