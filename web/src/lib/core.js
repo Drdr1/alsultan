@@ -23,7 +23,7 @@ export const parseAmount = (s) => {
   return Number.isFinite(n) ? Math.round(n * 100) / 100 : NaN;
 };
 export const safe = (fn, fallback) => { try { return fn(); } catch { return fallback; } };
-export const KIND = { opening: 'رصيد افتتاحي', invoice: 'فاتورة آجل', collection: 'تحصيل', return: 'مرتجع', correction: 'تصحيح' };
+export const KIND = { opening: 'رصيد افتتاحي', invoice: 'فاتورة آجل', collection: 'تحصيل', return: 'مرتجع', correction: 'تصحيح', transfer: 'نقل رصيد' };
 // Admin permissions an owner can give a manager (owners have all of them).
 export const PERMS = { credit: 'تعديل حد الائتمان', review: 'التصحيح والمرتجعات', coding: 'تكويد العملاء', cash: 'استلام الخزنة' };
 // Cash office: each closing waits for the cashier, who writes what he actually got (cash / Vodafone Cash).
@@ -304,6 +304,7 @@ export function DemoBackend() {
     const cust = db.customers.find((c) => c.id === input.customer_id);
     if (!cust) throw new Error('العميل غير موجود');
     if (!repVisible(m, cust.rep_id)) throw new Error('العميل ده مش بتاعك');
+    if (cust.status === 'moved') throw new Error('العميل ده اتنقل لمندوب تاني');
     if ((cust.status || 'approved') !== 'approved' && !input.fromCoding) throw new Error('العميل ده لسه مستني التكويد');
     const isAdmin = m.role === 'admin';
     if (isAdmin && (input.kind === 'correction' || input.kind === 'return') && !hasPerm(m, 'review')) throw new Error('التصحيح والمرتجعات محتاجين صلاحية');
@@ -470,6 +471,37 @@ export function DemoBackend() {
       c.status = 'deleted'; c.deleted_by = m.id; c.deleted_at = new Date().toISOString();
       commit({ table: 'customers', type: 'UPDATE', row: c });
     },
+    // نقل العملاء: withDebt = unpaid invoices go with the trader (own dates); otherwise the debt stays on the old rep
+    async transferCustomers({ ids, to, withDebt }) {
+      const m = requireActive(); if (!hasPerm(m, 'credit')) throw new Error('نقل العملاء للمحاسب والمدير العام بس');
+      const dest = db.profiles.find((p) => p.id === to);
+      if (!dest || dest.role !== 'rep') throw new Error('اختار المندوب');
+      if (!repVisible(m, to)) throw new Error('المندوب ده مش في توكيلك');
+      const list = db.customers.filter((c) => ids.includes(c.id));
+      for (const c of list) {
+        if (!repVisible(m, c.rep_id)) throw new Error(`العميل ${c.name} مش في توكيلك`);
+        if (['deleted', 'moved', 'rejected'].includes(c.status)) throw new Error(`العميل ${c.name} مش موجود`);
+        if (db.transactions.some((t) => t.customer_id === c.id && t.status === 'pending')) throw new Error(`العميل ${c.name} عليه طلب لسه مستني المراجعة`);
+      }
+      const now = new Date().toISOString(); let n = 0;
+      const tx = (cid, rep, amount, note, at = now) => db.transactions.push({ id: uid(), customer_id: cid, rep_id: rep, kind: 'transfer', amount: Math.round(amount * 100) / 100, note, status: 'approved', occurred_at: at, created_at: now, created_by: m.id });
+      for (const c of list) {
+        if (c.rep_id === to) continue;
+        const src = db.profiles.find((p) => p.id === c.rep_id)?.full_name || '';
+        const s = analyzeCustomer(c, db.transactions);
+        if (Math.abs(s.balance) <= 0.009 || c.status === 'pending') { Object.assign(c, { rep_id: to, agency_id: dest.agency_id, debt_type: dest.rep_type || c.debt_type }); n++; continue; }
+        const nc = { ...c, id: 'c-' + uid(), rep_id: to, agency_id: dest.agency_id, debt_type: dest.rep_type || c.debt_type, status: 'approved', opening_amount: 0, opening_date: null, moved_from: c.id, moved_to: null, created_at: now, created_by: m.id };
+        db.customers.push(nc);
+        if (withDebt) {
+          if (s.balance > 0) for (const it of s.openItems) tx(nc.id, to, it.left, `منقول من ${src}${it.t.invoice_no ? ' · فاتورة ' + it.t.invoice_no : ''}`, it.t.occurred_at);
+          else tx(nc.id, to, s.balance, `رصيد منقول من ${src}`);
+          tx(c.id, c.rep_id, -s.balance, `اتنقل بمديونيته لـ ${dest.full_name}`);
+          c.status = 'moved';
+        }
+        c.moved_to = nc.id; c.code = null; n++;
+      }
+      commit({ table: 'customers', type: 'UPDATE', row: {} }); return n;
+    },
     async closeDay({ note } = {}) {
       const m = requireActive(); if (m.role !== 'rep') throw new Error('التقفيل للمندوب بس');
       const o = openDay(db.closings, db.transactions, m.id);
@@ -594,6 +626,7 @@ export async function SupabaseBackend() {
     async codeCustomer(id, approve, code) { const { error } = await sb.rpc('code_customer', { p_id: id, p_approve: !!approve, p_code: code || null }); fail(error); changed(); },
     async receive({ closing_id, rep_id, cash, wallet, note }) { const { data, error } = await sb.from('cash_receipts').insert({ closing_id: closing_id || null, rep_id, cash: Number(cash) || 0, wallet: Number(wallet) || 0, note: note || null }).select().single(); fail(error); return done(data); },
     async deleteCustomer(id) { const { error } = await sb.rpc('delete_customer', { p_id: id }); fail(error); changed(); },
+    async transferCustomers({ ids, to, withDebt }) { const { data, error } = await sb.rpc('transfer_customers', { p_ids: ids, p_to: to, p_with_debt: !!withDebt }); fail(error); changed(); return data; },
     async closeCash({ agency_id, note, sheet }) { const { data, error } = await sb.rpc('close_cash', { p_agency: agency_id, p_note: note || null, p_rows: sheet?.rows || [] }); fail(error); return done(data); },
     async closeDay({ note } = {}) { const { data, error } = await sb.from('day_closings').insert({ note: note || null }).select().single(); fail(error); return done(data); },
     async addTransaction(t) {

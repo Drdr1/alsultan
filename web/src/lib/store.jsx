@@ -33,7 +33,7 @@ export function AppProvider({ children }) {
   const activeAgency = me?.role !== 'admin' || !agencies.length ? 'all' : (agencies.some((a) => a.id === agency) ? agency : agencies[0].id);
   // Admin can narrow every page to one agency: filter the data once, here.
   const data = useMemo(() => {
-    const live = (c) => c.status !== 'rejected'; // refused coding requests disappear from the lists
+    const live = (c) => c.status !== 'rejected' && c.status !== 'moved'; // refused coding requests and traders moved with their debt leave the lists
     const closings = raw.closings || [];
     if (activeAgency === 'all') return { ...raw, closings, customers: raw.customers.filter(live) };
     const profiles = raw.profiles.filter((p) => p.role === 'admin' || p.agency_id === activeAgency);

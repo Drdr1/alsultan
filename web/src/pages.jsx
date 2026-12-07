@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Wallet, FileText, UserPlus, Store, AlertTriangle, Lock, TrendingDown, Users, Phone, MapPin, CalendarDays, PencilLine, Check, X, ClipboardCheck, Archive, ShieldCheck, Clock, Zap, BellRing, ChevronLeft, ChevronRight, Search, ArrowRight, Download } from './components/icons.jsx';
+import { Wallet, FileText, UserPlus, Store, AlertTriangle, Lock, TrendingDown, Users, Phone, MapPin, CalendarDays, PencilLine, Check, X, ClipboardCheck, Archive, ShieldCheck, Clock, Zap, BellRing, ChevronLeft, ChevronRight, Search, ArrowRight, Download, Transfer } from './components/icons.jsx';
 import { money, fmtDate, fmtDT, monthKey, monthLabel, effect, signed, dueOf, dayKey, dayLabeler, missingFor, custodyOf, pendingReceipt, receivedOf, cashSheet, analyzeCustomer, KIND, PERMS, TYPE, REP_TYPE, TERM_DAYS, DAY, parseAmount } from './lib/core.js';
 import { useApp } from './lib/store.jsx';
 import { downloadXLSX } from './lib/export.js';
@@ -280,6 +280,7 @@ export function AccountsPage() {
 
 export function RepDetail({ id }) {
   const { data, summaryOf, api, toast, back, agencies, agency, agencyName, can, stats } = useApp();
+  const open = useDialogs();
   const r = data.profiles.find((p) => p.id === id);
   const kashf = () => downloadXLSX(`kashf-${r.username || r.id}-${dayKey()}`, statementSheets({ reps: [r], customers: data.customers, stats, agencyName, dayTx: data.transactions.filter((t) => t.rep_id === r.id && t.status === 'approved' && dayLabeler(data.closings, data.transactions, r.id)(t) === dayKey()), day: dayKey(), custody: (x) => custodyOf(data.closings, data.receipts, x) }).slice(1));
   const [confirmStop, setConfirmStop] = useState(false);
@@ -291,7 +292,7 @@ export function RepDetail({ id }) {
   if (!r) return <Card><Empty title="المندوب غير موجود" /></Card>;
   const s = summaryOf(r);
   return <>
-    <div className="flex flex-wrap gap-2 print:hidden [&>*]:max-sm:flex-1"><Button variant="outline" onClick={kashf}><Download />كشف المديونية Excel</Button><Button variant="outline" onClick={() => window.print()}><FileText />طباعة</Button></div>
+    <div className="flex flex-wrap gap-2 print:hidden [&>*]:max-sm:flex-1"><Button variant="outline" onClick={kashf}><Download />كشف المديونية Excel</Button><Button variant="outline" onClick={() => window.print()}><FileText />طباعة</Button>{can('credit') && s.customers.length > 0 && <Button variant="outline" onClick={() => open({ type: 'transfer', id })}><Transfer />نقل العملاء</Button>}</div>
     <div className="grid grid-cols-2 gap-3 md:gap-4 lg:grid-cols-3 min-[1400px]:grid-cols-5 [&>*:last-child]:max-lg:col-span-2">
       <StatCard icon={TrendingDown} label="تحصيل الشهر" value={money(s.month)} sub={monthLabel(monthKey(Date.now()))} tone="success" />
       <StatCard icon={Store} label="العملاء" value={s.customers.length} />
@@ -315,8 +316,8 @@ export function RepDetail({ id }) {
 }
 
 /* ================= customer ================= */
-const KIND_ICON = { opening: Archive, invoice: FileText, collection: TrendingDown, return: ArrowRight, correction: PencilLine };
-const KIND_TONE = { opening: 'bg-muted text-muted-foreground', invoice: 'bg-brand-soft text-brand', collection: 'bg-success-soft text-success', return: 'bg-brand-soft text-brand', correction: 'bg-warning-soft text-warning' };
+const KIND_ICON = { opening: Archive, invoice: FileText, collection: TrendingDown, return: ArrowRight, correction: PencilLine, transfer: Transfer };
+const KIND_TONE = { opening: 'bg-muted text-muted-foreground', invoice: 'bg-brand-soft text-brand', collection: 'bg-success-soft text-success', return: 'bg-brand-soft text-brand', correction: 'bg-warning-soft text-warning', transfer: 'bg-muted text-muted-foreground' };
 const txTitle = (t) => (t.kind === 'invoice' && t.invoice_no ? `فاتورة رقم ${t.invoice_no}` : KIND[t.kind]);
 const txSub = (t) => [t.kind === 'invoice' && `تستحق ${fmtDate(dueOf(t))}`, t.note && t.note !== 'رصيد افتتاحي' && t.note].filter(Boolean).join(' · ');
 
@@ -701,9 +702,9 @@ export function ReportPage() {
   const [tab, setTab] = useState('collection');
   const repIds = new Set(rows.map((x) => x.r.id));
   const dayTx = rows.flatMap((x) => x.td).sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
-  const newCust = data.customers.filter((c) => repIds.has(c.rep_id) && dayKey(c.created_at) === day).sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+  const newCust = data.customers.filter((c) => repIds.has(c.rep_id) && !c.moved_from && dayKey(c.created_at) === day).sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
   const shift = (n) => { const d = new Date(day + 'T12:00:00'); d.setDate(d.getDate() + n); const k = dayKey(d); setDay(k > todayK ? todayK : k); };
-  const custName = (id) => data.customers.find((c) => c.id === id)?.name || '—';
+  const custName = (id) => raw.customers.find((c) => c.id === id)?.name || '—';
   const time = (x) => new Intl.DateTimeFormat('ar-EG-u-nu-latn', { hour: 'numeric', minute: '2-digit' }).format(new Date(x));
   const list = tab === 'customers' || tab === 'custody' ? null : dayTx.filter((t) => t.kind === tab);
   const paidList = rows.flatMap((x) => x.paidRc).sort((a, b) => new Date(b.created_at) - new Date(a.created_at));

@@ -29,7 +29,7 @@ export function statementSheets({ reps, customers, stats, agencyName = () => '',
       const items = s.openItems.length ? s.openItems : [{ t: null, left: s.balance, due: null }];
       items.forEach((o, i) => rows.push([
         i ? '' : c.code || '', i ? '' : c.name, i ? '' : c.owner_name || '', i ? '' : c.phone || '', i ? '' : c.location || '', i ? '' : s.balance, i ? '' : (colCust(c.id) || ''),
-        o.t?.kind === 'invoice' ? (o.t.invoice_no || 'فاتورة') : o.t ? 'رصيد افتتاحي' : '', o.t ? d(o.t.occurred_at) : '', o.left, o.due ? d(o.due) : '', o.due && lateDays(o.due, now) > 0 ? lateDays(o.due, now) : '',
+        o.t?.kind === 'invoice' ? (o.t.invoice_no || 'فاتورة') : o.t?.kind === 'transfer' ? o.t.note : o.t ? 'رصيد افتتاحي' : '', o.t ? d(o.t.occurred_at) : '', o.left, o.due ? d(o.due) : '', o.due && lateDays(o.due, now) > 0 ? lateDays(o.due, now) : '',
       ]));
     });
     // shops that paid today and owe nothing now still show up, so the day's collection is complete

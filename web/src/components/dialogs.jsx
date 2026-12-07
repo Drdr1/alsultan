@@ -18,6 +18,7 @@ export function DialogsProvider({ children }) {
     {d?.type === 'correction' && <CorrectionDialog id={d.id} onClose={close} />}
     {d?.type === 'return' && <ReturnDialog id={d.id} onClose={close} />}
     {d?.type === 'close-day' && <CloseDayDialog day={d.day} onClose={close} />}
+    {d?.type === 'transfer' && <TransferDialog repId={d.id} onClose={close} />}
   </Ctx.Provider>;
 }
 
@@ -214,6 +215,45 @@ function ReturnDialog({ id, onClose }) {
       <Field label="الأصناف / السبب"><Textarea name="note" rows={2} placeholder="مثلاً: 5 كراتين منتهية الصلاحية" required /></Field>
       <FormError>{error}</FormError>
       <div className="flex gap-2"><Button type="submit" className="flex-1" size="lg" disabled={busy}>{direct ? 'تسجيل المرتجع' : 'إرسال للإدارة'}</Button><Button type="button" variant="outline" size="lg" onClick={onClose}>إلغاء</Button></div>
+    </form>
+  </Dialog>;
+}
+
+// نقل العملاء لمندوب تاني: بمديونيتهم، أو من غير مديونية (الدين يفضل على المندوب القديم)
+function TransferDialog({ repId, onClose }) {
+  const { api, data, stats, toast, summaryOf, reps, nameOf } = useApp();
+  const from = data.profiles.find((p) => p.id === repId);
+  const list = summaryOf(from).customers.slice().sort((a, b) => a.name.localeCompare(b.name, 'ar'));
+  const targets = reps.filter((r) => r.id !== repId && r.active !== false);
+  const [to, setTo] = useState('');
+  const [mode, setMode] = useState('debt');
+  const [sel, setSel] = useState(() => new Set(list.map((c) => c.id)));
+  const total = list.filter((c) => sel.has(c.id)).reduce((a, c) => a + (stats.get(c.id)?.balance || 0), 0);
+  const flip = (id) => setSel((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
+  const { busy, error, submit } = useSubmit(async () => {
+    if (!to) throw new Error('اختار المندوب');
+    if (!sel.size) throw new Error('اختار العملاء');
+    await api.transferCustomers({ ids: [...sel], to, withDebt: mode === 'debt' });
+    toast(`اتنقل ${sel.size} عميل لـ ${nameOf(to)}`);
+  }, onClose);
+  return <Dialog open onClose={onClose} title={`نقل عملاء ${from.full_name}`} width="max-w-lg">
+    <form onSubmit={submit} className="grid gap-4" noValidate>
+      <Field label="إلى المندوب"><Select value={to} onChange={(e) => setTo(e.target.value)} required>
+        <option value="">اختار المندوب…</option>
+        {targets.map((r) => <option key={r.id} value={r.id}>{r.full_name}</option>)}
+      </Select></Field>
+      <Segmented value={mode} onChange={setMode} options={[['debt', 'العملاء بمديونيتهم'], ['clean', 'العملاء بس']]} className="w-full [&>button]:flex-1 [&>button]:justify-center" />
+      <div className="grid max-h-72 gap-1 overflow-y-auto rounded-md border p-2">
+        <label className="flex items-center gap-2 rounded px-2 py-1.5 text-sm font-medium hover:bg-muted"><input type="checkbox" className="size-4" checked={sel.size === list.length && list.length > 0} onChange={(e) => setSel(new Set(e.target.checked ? list.map((c) => c.id) : []))} />الكل ({list.length})</label>
+        {list.map((c) => <label key={c.id} className="flex items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-muted">
+          <input type="checkbox" className="size-4" checked={sel.has(c.id)} onChange={() => flip(c.id)} />
+          <span className="flex-1 truncate">{c.code ? c.code + ' · ' : ''}{c.name}</span>
+          <span className="tnum text-muted-foreground">{money(stats.get(c.id)?.balance || 0)}</span>
+        </label>)}
+      </div>
+      <Context label={mode === 'debt' ? 'المديونية اللي هتتنقل' : 'المديونية اللي هتفضل على ' + from.full_name} value={total} />
+      <FormError>{error}</FormError>
+      <div className="flex gap-2"><Button type="submit" className="flex-1" size="lg" disabled={busy || !sel.size}>نقل {sel.size} عميل</Button><Button type="button" variant="outline" size="lg" onClick={onClose}>إلغاء</Button></div>
     </form>
   </Dialog>;
 }

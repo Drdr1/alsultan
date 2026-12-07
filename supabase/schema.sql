@@ -174,7 +174,10 @@ alter table public.customers add column if not exists code text;
 alter table public.customers add column if not exists status text not null default 'approved' check (status in ('pending','approved','rejected','deleted'));
 -- a deleted trader (حذف تاجر) is hidden with his history, never erased
 alter table public.customers drop constraint if exists customers_status_check;
-alter table public.customers add constraint customers_status_check check (status in ('pending','approved','rejected','deleted'));
+alter table public.customers add constraint customers_status_check check (status in ('pending','approved','rejected','deleted','moved'));
+-- نقل العملاء: a moved trader keeps his history; the new rep gets a fresh record that points back to it
+alter table public.customers add column if not exists moved_from uuid references public.customers(id);
+alter table public.customers add column if not exists moved_to uuid references public.customers(id);
 alter table public.customers add column if not exists deleted_by uuid references public.profiles(id);
 alter table public.customers add column if not exists deleted_at timestamptz;
 alter table public.customers add column if not exists opening_amount numeric(14,2) not null default 0 check (opening_amount >= 0);
@@ -194,6 +197,9 @@ declare me public.profiles;
 begin
   select * into me from public.profiles where id = auth.uid();
   if me.id is null or not me.active then raise exception 'الحساب غير مفعل'; end if;
+  if current_setting('alsultan.moving', true) = 'on' then -- transfer_customers already checked everything
+    new.created_by := me.id; new.created_at := now(); return new;
+  end if;
   if me.role <> 'admin' then
     new.rep_id := me.id;
   elsif not public.can_manage_rep(new.rep_id) then
@@ -224,6 +230,12 @@ create or replace function public.guard_customer_update() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
   if not public.is_admin() then raise exception 'تعديل بيانات العميل للإدارة فقط'; end if;
+  if current_setting('alsultan.moving', true) = 'on' then
+    insert into public.audit_log (entity, entity_id, action, details)
+    values ('customer', old.id::text, 'move', jsonb_build_object('before', to_jsonb(old), 'after', to_jsonb(new)));
+    return new;
+  end if;
+  if old.status = 'moved' then raise exception 'العميل ده اتنقل لمندوب تاني'; end if;
   if not public.can_manage_rep(old.rep_id) or not public.can_manage_rep(new.rep_id) then
     raise exception 'العميل ده مش في توكيلك';
   end if;
@@ -294,7 +306,10 @@ create table if not exists public.transactions (
 );
 -- return = goods sent back: lowers the debt like a collection but is not counted as collection
 alter table public.transactions drop constraint if exists transactions_kind_check;
-alter table public.transactions add constraint transactions_kind_check check (kind in ('opening','invoice','collection','return','correction'));
+alter table public.transactions add constraint transactions_kind_check check (kind in ('opening','invoice','collection','return','correction','transfer'));
+-- transfer = debt moved with a trader to another rep (signed, like correction)
+alter table public.transactions drop constraint if exists positive_unless_correction;
+alter table public.transactions add constraint positive_unless_correction check (kind in ('correction','transfer') or amount > 0);
 alter table public.transactions add column if not exists invoice_no text;
 create index if not exists transactions_invoice_no_idx on public.transactions(invoice_no) where kind = 'invoice';
 create index if not exists tx_customer_idx on public.transactions(customer_id, occurred_at);
@@ -329,6 +344,8 @@ begin
   if me.role <> 'admin' and cust.rep_id <> me.id then raise exception 'العميل ده مش بتاعك'; end if;
   if me.role = 'admin' and not public.can_manage_rep(cust.rep_id) then raise exception 'العميل ده مش في توكيلك'; end if;
   if cust.status = 'deleted' then raise exception 'العميل ده اتحذف'; end if;
+  if new.kind = 'transfer' and coalesce(current_setting('alsultan.moving', true), '') <> 'on' then raise exception 'نقل الرصيد من شاشة نقل العملاء بس'; end if;
+  if cust.status = 'moved' then raise exception 'العميل ده اتنقل لمندوب تاني'; end if;
   if cust.status <> 'approved' then raise exception 'العميل ده لسه مستني التكويد'; end if;
   if me.role = 'admin' and new.kind in ('correction','return') and not public.has_perm('review') then
     raise exception 'التصحيح والمرتجعات محتاجين صلاحية';
@@ -519,10 +536,12 @@ language sql immutable as $$
               when length(d) = 10 and d like '1%' then '0' || d else d end
   from (select regexp_replace(translate(coalesce(p, ''), '٠١٢٣٤٥٦٧٨٩', '0123456789'), '\D', '', 'g') as d) x
 $$;
-create unique index if not exists customers_phone_key on public.customers (public.norm_phone(phone)) where status <> 'rejected' and coalesce(phone, '') <> '';
+-- a trader moved to another rep keeps his phone on the new record only (moved_to marks the old one)
+drop index if exists public.customers_phone_key;
+create unique index if not exists customers_phone_key2 on public.customers (public.norm_phone(phone)) where status not in ('rejected','moved') and moved_to is null and coalesce(phone, '') <> '';
 create or replace function public.phone_owner(p text) returns text
 language sql stable security definer set search_path = public as $$
-  select name from public.customers where status <> 'rejected' and public.norm_phone(phone) = public.norm_phone(p) limit 1
+  select name from public.customers where status not in ('rejected','moved') and moved_to is null and public.norm_phone(phone) = public.norm_phone(p) limit 1
 $$;
 
 drop function if exists public.add_customer(text, text, text, text, numeric, timestamptz, uuid, text);
@@ -615,6 +634,69 @@ begin
   update public.customers set status = 'deleted' where id = p_id;
   if not found then raise exception 'العميل غير موجود'; end if;
 end $$;
+
+
+-- ---------------------------------------------------------------------
+-- نقل العملاء لمندوب تاني (owners or 'credit'). p_with_debt:
+--   true : the debt goes with the trader; the new rep gets each unpaid invoice with its own date (same overdue)
+--   false: the debt stays on the old rep (old record stays with him); the new rep starts the trader at zero
+-- A trader with zero balance is simply moved.
+-- ---------------------------------------------------------------------
+create or replace function public.transfer_customers(p_ids uuid[], p_to uuid, p_with_debt boolean) returns int
+language plpgsql security definer set search_path = public as $$
+declare
+  me public.profiles; dest public.profiles; c public.customers; nid uuid; bal numeric; n int := 0; src text; it record;
+begin
+  select * into me from public.profiles where id = auth.uid();
+  if me.id is null or not me.active or me.role <> 'admin' then raise exception 'الحساب غير مفعل'; end if;
+  if not public.has_perm('credit') then raise exception 'نقل العملاء للمحاسب والمدير العام بس'; end if;
+  select * into dest from public.profiles where id = p_to;
+  if dest.id is null or dest.role <> 'rep' then raise exception 'اختار المندوب'; end if;
+  if not public.can_manage_rep(p_to) then raise exception 'المندوب ده مش في توكيلك'; end if;
+  perform set_config('alsultan.moving', 'on', true);
+  for c in select * from public.customers where id = any(p_ids) for update loop
+    if not public.can_manage_rep(c.rep_id) then raise exception 'العميل % مش في توكيلك', c.name; end if;
+    if c.status in ('deleted','moved','rejected') then raise exception 'العميل % مش موجود', c.name; end if;
+    if c.rep_id = p_to then continue; end if;
+    if exists (select 1 from public.transactions where customer_id = c.id and status = 'pending') then
+      raise exception 'العميل % عليه طلب لسه مستني المراجعة', c.name;
+    end if;
+    src := (select full_name from public.profiles where id = c.rep_id);
+    bal := public.customer_balance(c.id);
+    if abs(bal) <= 0.009 or c.status = 'pending' then
+      update public.customers set rep_id = p_to, agency_id = dest.agency_id, debt_type = coalesce(dest.rep_type, c.debt_type) where id = c.id;
+    else
+      insert into public.customers (rep_id, name, owner_name, phone, location, photo, debt_type, agency_id, code, status, moved_from, reviewed_by, reviewed_at)
+      values (p_to, c.name, c.owner_name, null, c.location, c.photo, coalesce(dest.rep_type, c.debt_type), dest.agency_id, null, 'approved', c.id, c.reviewed_by, c.reviewed_at)
+      returning id into nid;
+      if p_with_debt then
+        if bal > 0 then -- each unpaid invoice (FIFO) moves with its own date
+          for it in
+            with t as (select x.*, case when kind in ('collection','return') then -amount else amount end as e
+                       from public.transactions x where x.customer_id = c.id and x.status = 'approved'),
+                 cr as (select coalesce(sum(-e), 0) as credit from t where e < 0),
+                 d as (select t.*, sum(e) over (order by occurred_at, created_at, id) as cum from t where e > 0)
+            select d.occurred_at, d.kind, d.invoice_no, least(d.e, d.cum - cr.credit) as amt from d, cr where d.cum - cr.credit > 0.009 order by d.occurred_at
+          loop
+            insert into public.transactions (customer_id, rep_id, kind, amount, note, occurred_at)
+            values (nid, p_to, 'transfer', round(it.amt, 2), 'منقول من ' || src || case when it.invoice_no is not null then ' · فاتورة ' || it.invoice_no else '' end, it.occurred_at);
+          end loop;
+        else
+          insert into public.transactions (customer_id, rep_id, kind, amount, note) values (nid, p_to, 'transfer', bal, 'رصيد منقول من ' || src);
+        end if;
+        insert into public.transactions (customer_id, rep_id, kind, amount, note) values (c.id, c.rep_id, 'transfer', -bal, 'اتنقل بمديونيته لـ ' || dest.full_name);
+        update public.customers set status = 'moved', moved_to = nid, code = null where id = c.id;
+      else
+        update public.customers set moved_to = nid, code = null where id = c.id;
+      end if;
+      update public.customers set code = c.code, phone = c.phone where id = nid;
+    end if;
+    n := n + 1;
+  end loop;
+  perform set_config('alsultan.moving', 'off', true);
+  return n;
+end $$;
+grant execute on function public.transfer_customers(uuid[], uuid, boolean) to authenticated;
 
 -- ---------------------------------------------------------------------
 -- Cash office (الخزنة): the cashier writes what he actually got for each closing, cash and Vodafone Cash apart.
