@@ -1,7 +1,8 @@
 import { Fragment } from 'react';
 import { useApp } from './lib/store.jsx';
 import { Layout, cashierOnly } from './components/layout.jsx';
-import { RepHome, AdminHome, RepsPage, CustomersPage, OverduePage, ApprovalsPage, AccountsPage, SettingsPage, ReportPage, RepDetail, CustomerPage, LoginPage, InactivePage, CashPage } from './pages.jsx';
+import { stockOnly } from './lib/core.js';
+import { RepHome, AdminHome, RepsPage, CustomersPage, OverduePage, ApprovalsPage, AccountsPage, SettingsPage, ReportPage, RepDetail, CustomerPage, LoginPage, InactivePage, CashPage, StockHome } from './pages.jsx';
 
 export default function App() {
   const { boot, me, view } = useApp();
@@ -10,7 +11,8 @@ export default function App() {
   if (!me) return <LoginPage />;
   if (!me.active) return <InactivePage />;
   let page;
-  if (view.name === 'customer') page = <CustomerPage id={view.id} />;
+  if (stockOnly(me)) page = <StockHome />;
+  else if (view.name === 'customer') page = <CustomerPage id={view.id} />;
   else if (me.role === 'admin') page = ({ rep: <RepDetail id={view.id} />, reps: <RepsPage />, customers: <CustomersPage />, overdue: <OverduePage />, approvals: <ApprovalsPage />, accounts: <AccountsPage />, report: <ReportPage />, cash: <CashPage key={view.closing || ''} />, settings: <SettingsPage /> })[view.name] || (cashierOnly(me) ? <CashPage /> : <AdminHome />);
   else page = view.name === 'overdue' ? <OverduePage /> : <RepHome />;
   return <Layout><Fragment key={view.name + (view.id || '')}>{page}</Fragment></Layout>;

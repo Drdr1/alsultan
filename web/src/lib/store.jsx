@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, useCallback } from 'react';
-import { LIVE, TERM_DAYS, DemoBackend, SupabaseBackend, analyzeCustomer, repSummary, KIND, money, isOwner, hasPerm, dayKey, openDay, unclosedDay, settingsOf } from './core.js';
+import { LIVE, TERM_DAYS, DemoBackend, SupabaseBackend, analyzeCustomer, repSummary, KIND, money, isOwner, hasPerm, dayKey, openDay, unclosedDay, settingsOf, stockOnly } from './core.js';
 import { useToast } from '../components/ui.jsx';
 import { notify, permission, onTarget, peekTarget, takeTarget } from './notify.js';
 
@@ -126,7 +126,7 @@ export function AppProvider({ children }) {
   // Reps whose open day started before today (didn't close yesterday). Not blocked, just reported.
   const unclosedReps = useMemo(() => raw.profiles.filter((p) => p.role === 'rep' && p.active).map((r) => ({ r, day: unclosedDay(raw.closings, raw.transactions, r.id) })).filter((x) => x.day), [raw]);
   useEffect(() => {
-    if (!me || me.role !== 'admin' || permission() !== 'granted') return;
+    if (!me || me.role !== 'admin' || stockOnly(me) || permission() !== 'granted') return;
     const fresh = unclosedReps.filter((x) => !notified.current.has('unc-' + x.r.id + x.day));
     if (!fresh.length) return;
     fresh.forEach((x) => notified.current.add('unc-' + x.r.id + x.day));
@@ -135,7 +135,7 @@ export function AppProvider({ children }) {
     else notify(`${fresh.length} مناديب مقفلوش يومهم`, fresh.map((x) => x.r.full_name).join('، '), 'unc', '#report');
   }, [unclosedReps, me]);
   useEffect(() => {
-    if (!me || me.role !== 'admin' || permission() !== 'granted') return;
+    if (!me || me.role !== 'admin' || stockOnly(me) || permission() !== 'granted') return;
     const fresh = idleReps.filter((r) => !notified.current.has('idle-' + r.id));
     if (!fresh.length) return;
     fresh.forEach((r) => notified.current.add('idle-' + r.id));
@@ -148,12 +148,12 @@ export function AppProvider({ children }) {
     if (!me || permission() !== 'granted') return;
     const mark = (k) => { if (notified.current.has(k)) return false; notified.current.add(k); return true; };
     const freshReps = overLimit.filter(({ r }) => mark('rep-' + r.id));
-    const fresh = overdueAll.filter((c) => mark(c.id));
+    const fresh = stockOnly(me) ? [] : overdueAll.filter((c) => mark(c.id));
     if (!fresh.length && !freshReps.length) return;
     try { localStorage.setItem(NKEY, JSON.stringify([...notified.current])); } catch { /* storage blocked */ }
     freshReps.forEach(({ r, s }) => {
       const mine = r.id === me.id;
-      notify(mine ? 'عدّيت حد الائتمان بتاعك' : `${r.full_name} عدّى حد الائتمان`, `المديونية ${money(s.total)} ج.م والحد ${money(s.limit)} ج.م`, 'limit-' + r.id, mine ? '' : '#rep=' + r.id);
+      notify(mine ? 'عدّيت حد الائتمان بتاعك' : `${r.full_name} عدّى حد الائتمان`, `المديونية ${money(s.total)} ج.م والحد ${money(s.limit)} ج.م`, 'limit-' + r.id, mine || stockOnly(me) ? '' : '#rep=' + r.id);
     });
     // One notification per customer (tap opens that customer); a summary if there are many.
     if (fresh.length <= 4) fresh.forEach((c) => { const s = stats.get(c.id); notify(`${c.name} متأخر ${s.overdueDays} يوم`, `عليه ${money(s.balance)} ج.م وعدّى مدة الأجل (${TERM_DAYS} يوم)`, 'overdue-' + c.id, '#customer=' + c.id); });

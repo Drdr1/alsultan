@@ -25,7 +25,7 @@ export const parseAmount = (s) => {
 export const safe = (fn, fallback) => { try { return fn(); } catch { return fallback; } };
 export const KIND = { opening: 'رصيد افتتاحي', invoice: 'فاتورة آجل', collection: 'تحصيل', return: 'مرتجع', correction: 'تصحيح', transfer: 'نقل رصيد' };
 // Admin permissions an owner can give a manager (owners have all of them).
-export const PERMS = { credit: 'تعديل حد الائتمان', review: 'التصحيح والمرتجعات', coding: 'تكويد العملاء', cash: 'استلام الخزنة' };
+export const PERMS = { credit: 'تعديل حد الائتمان', review: 'التصحيح والمرتجعات', coding: 'تكويد العملاء', cash: 'استلام الخزنة', stock: 'قائمة الموقوفين (أمين مخزن)' };
 // Cash office: each closing waits for the cashier, who writes what he actually got (cash / Vodafone Cash).
 // What the rep collected but has not handed in yet (e.g. stuck in a wallet with a monthly limit) stays on him as custody (عهدة).
 export const receivedOf = (receipts, closingId) => (receipts || []).filter((x) => x.closing_id === closingId).reduce((a, x) => a + Number(x.cash) + Number(x.wallet), 0);
@@ -146,6 +146,8 @@ export function repSummary(rep, customers, stats) {
 /* ---------------- roles ---------------- */
 export const isOwner = (p) => !!p && p.role === 'admin' && p.active !== false && !!p.is_owner;
 export const hasPerm = (p, k) => isOwner(p) || (!!p && p.role === 'admin' && p.active !== false && (p.perms || []).includes(k));
+// أمين المخزن: sees only the reps stopped from goods (over the credit limit or account stopped)
+export const stockOnly = (p) => !!p && p.role === 'admin' && !p.is_owner && (p.perms || []).length === 1 && p.perms[0] === 'stock';
 export const inScopes = (admin, rep) => (admin?.scopes || []).some((x) => x.agency_id === rep.agency_id && x.rep_type === rep.rep_type);
 
 /* ---------------- demo backend (local, realtime across tabs) ---------------- */
@@ -161,6 +163,7 @@ export function demoSeed() {
     { id: 'u-mokhtar', username: 'mokhtar', full_name: 'محمد مختار', role: 'admin', title: 'محاسب الفرع', scopes: [{ agency_id: 'ag-tiger', rep_type: 'retail' }, { agency_id: 'ag-tiger', rep_type: 'wholesale' }], perms: ['credit', 'review', 'coding'], credit_limit: 0, active: true, created_at: at(110) },
     { id: 'u-khazna', username: 'khazna1', full_name: 'خزنة تايجر', role: 'admin', title: 'موظف خزنة تايجر', scopes: [{ agency_id: 'ag-tiger', rep_type: 'retail' }, { agency_id: 'ag-tiger', rep_type: 'wholesale' }], perms: ['cash'], credit_limit: 0, active: true, created_at: at(110) },
     { id: 'u-khazna2', username: 'khazna2', full_name: 'خزنة مولفيكس', role: 'admin', title: 'موظف خزنة مولفيكس', scopes: [{ agency_id: 'ag-molfix', rep_type: 'retail' }, { agency_id: 'ag-molfix', rep_type: 'wholesale' }], perms: ['cash'], credit_limit: 0, active: true, created_at: at(110) },
+    { id: 'u-stock', username: 'makhzan', full_name: 'أمين مخزن تايجر', role: 'admin', title: 'أمين مخزن', scopes: [{ agency_id: 'ag-tiger', rep_type: 'retail' }, { agency_id: 'ag-tiger', rep_type: 'wholesale' }], perms: ['stock'], credit_limit: 0, active: true, created_at: at(110) },
     { id: 'u-ezzat', username: 'ezzat', full_name: 'محمد عزت', role: 'admin', title: 'محاسب', scopes: [{ agency_id: 'ag-tiger', rep_type: 'retail' }, { agency_id: 'ag-tiger', rep_type: 'wholesale' }], perms: ['credit', 'review', 'coding'], credit_limit: 0, active: true, created_at: at(110) },
     { id: 'u-gomaa', username: 'gomaa', full_name: 'محمود جمعة', role: 'admin', title: 'محاسب', scopes: [{ agency_id: 'ag-tiger', rep_type: 'retail' }, { agency_id: 'ag-tiger', rep_type: 'wholesale' }], perms: ['credit', 'review', 'coding'], credit_limit: 0, active: true, created_at: at(110) },
     { id: 'u-ahmed', username: 'ahmed', full_name: 'أحمد عبد العزيز', role: 'rep', credit_limit: 1000000, rep_type: 'wholesale', agency_id: 'ag-tiger', active: true, created_at: at(100) },
@@ -267,7 +270,7 @@ export function demoSeed() {
 }
 
 export function DemoBackend() {
-  const KEY = 'alsultan-demo-v15';
+  const KEY = 'alsultan-demo-v16';
   const SKEY = 'alsultan-demo-session';
   let memSession = null;
   let db = safe(() => JSON.parse(localStorage.getItem(KEY)), null) || demoSeed();

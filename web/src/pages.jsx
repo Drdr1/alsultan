@@ -33,6 +33,12 @@ export function RepHome() {
   const today = useToday();
   const late = today.day && today.day < dayKey();
   const overdue = sum.customers.filter((c) => stats.get(c.id).overdue).length;
+  const [day, setDay] = useState(today.day || dayKey());
+  const label = dayLabeler(data.closings, data.transactions, me.id);
+  const mineTx = data.transactions.filter((t) => t.rep_id === me.id && t.status === 'approved');
+  const dayTx = mineTx.filter((t) => label(t) === day).sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+  const paidList = (data.receipts || []).filter((x) => x.rep_id === me.id && !x.closing_id && dayKey(x.created_at) === day);
+  const newCust = data.customers.filter((c) => c.rep_id === me.id && !c.moved_from && dayKey(c.created_at) === day);
   return <>
     <Greeting name={me.full_name}>
       <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap">
@@ -62,7 +68,7 @@ export function RepHome() {
       <div><div className="font-semibold text-danger">تم إيقاف البيع الآجل</div><p className="mt-0.5 text-sm text-foreground/80">عديت الحد بـ {money(sum.total - sum.limit)} ج.م. التحصيل متاح.</p></div>
     </div>}
     <div className="grid grid-cols-2 gap-3 md:gap-4 min-[1400px]:grid-cols-4">
-      <StatCard icon={TrendingDown} label="تحصيل الشهر" value={money(sum.month)} sub={monthLabel(monthKey(Date.now()))} tone="success" />
+      <StatCard icon={TrendingDown} label="تحصيل اليوم" value={money(today.collections)} sub={fmtDate((today.day || dayKey()) + 'T12:00:00')} tone="success" />
       <StatCard icon={Store} label="العملاء" value={sum.customers.length} sub="عميل مسجل" />
       <StatCard icon={AlertTriangle} label="عملاء متأخرين" value={overdue} sub={`تجاوزوا ${TERM_DAYS} يوم`} tone={overdue ? 'danger' : 'default'} />
       <CustodyCard repId={me.id} mine />
@@ -71,11 +77,24 @@ export function RepHome() {
       <div className="xl:col-span-2"><CreditCard sum={sum} /></div>
       <div className="xl:col-span-3"><TrendCard txs={data.transactions} /></div>
     </div>
+    <DayMoves dayTx={dayTx} paidList={paidList} newCust={newCust} title={day === dayKey() ? 'حركتي النهارده' : 'حركتي يوم ' + fmtDate(day + 'T12:00:00')} extra={<div className="w-full sm:w-auto print:hidden"><DayPicker day={day} setDay={setDay} /></div>} />
     <Card className="pb-5">
       <CardHeader><div><CardTitle>عملائي</CardTitle></div></CardHeader>
       <CustomerTable list={sum.customers} onCollect={(id) => open({ type: 'collect', id })}  />
     </Card>
   </>;
+}
+
+/* ================= أمين المخزن ================= */
+export function StockHome() {
+  const { data, summaryOf, agencyName } = useApp();
+  const list = data.profiles.filter((p) => p.role === 'rep').map((r) => ({ r, over: r.active && summaryOf(r).over })).filter((x) => x.over || !x.r.active).sort((a, b) => a.r.full_name.localeCompare(b.r.full_name, 'ar'));
+  return <Card><CardHeader><div><CardTitle>المناديب الموقوفين عن البضاعة</CardTitle><CardDescription>{list.length} مندوب</CardDescription></div></CardHeader>
+    <CardContent className="grid gap-2">{list.length ? list.map(({ r, over }) => <div key={r.id} className="flex items-center gap-3 rounded-md border p-3">
+      <Avatar name={initials(r.full_name)} tone="danger" />
+      <div className="min-w-0 flex-1"><div className="truncate font-semibold">{r.full_name}</div><div className="truncate text-xs text-muted-foreground">{[REP_TYPE[r.rep_type], agencyName(r.agency_id)].filter(Boolean).join(' · ')}</div></div>
+      <Badge variant="danger" dot>{over ? 'عدّى حد الائتمان' : 'الحساب موقوف'}</Badge>
+    </div>) : <Empty icon={ShieldCheck} title="مفيش مناديب موقوفين" />}</CardContent></Card>;
 }
 
 /* ================= admin ================= */
@@ -483,7 +502,7 @@ export function LoginPage() {
     {api?.mode === 'demo' && <div className="rounded-lg border">
       <div className="flex items-center gap-2 border-b bg-muted/40 px-4 py-2.5 text-xs font-medium"><Zap className="size-3.5 text-warning" />نسخة تجريبية · دخول سريع (كلمة المرور 1234)</div>
       <div className="grid grid-cols-2 gap-2 p-3">
-        {[['sayed', 'سيد', 'مدير عام'], ['mohamed', 'محمد', 'مدير عام'], ['barqi', 'محمد البرقي', 'مدير فرع تايجر'], ['younis', 'محمد يونس', 'مشرف تجزئة'], ['aref', 'أحمد عارف', 'مشرف جملة'], ['mokhtar', 'محمد مختار', 'محاسب الفرع'], ['ezzat', 'محمد عزت', 'محاسب'], ['gomaa', 'محمود جمعة', 'محاسب'], ['khazna1', 'خزنة تايجر', 'موظف خزنة'], ['khazna2', 'خزنة مولفيكس', 'موظف خزنة'], ['ahmed', 'أحمد', 'مندوب تايجر · جملة'], ['karim', 'كريم', 'مندوب تايجر · قطاعي'], ['mahmoud', 'محمود', 'مندوب مولفيكس · قطاعي']].map(([u, n, l]) =>
+        {[['sayed', 'سيد', 'مدير عام'], ['mohamed', 'محمد', 'مدير عام'], ['barqi', 'محمد البرقي', 'مدير فرع تايجر'], ['younis', 'محمد يونس', 'مشرف تجزئة'], ['aref', 'أحمد عارف', 'مشرف جملة'], ['mokhtar', 'محمد مختار', 'محاسب الفرع'], ['makhzan', 'أمين المخزن', 'الموقوفين بس'], ['ezzat', 'محمد عزت', 'محاسب'], ['gomaa', 'محمود جمعة', 'محاسب'], ['khazna1', 'خزنة تايجر', 'موظف خزنة'], ['khazna2', 'خزنة مولفيكس', 'موظف خزنة'], ['ahmed', 'أحمد', 'مندوب تايجر · جملة'], ['karim', 'كريم', 'مندوب تايجر · قطاعي'], ['mahmoud', 'محمود', 'مندوب مولفيكس · قطاعي']].map(([u, n, l]) =>
           <button key={u} data-u={u} onClick={() => signIn(u, '1234')} className="flex items-center gap-2.5 rounded-md border bg-card p-2.5 text-start shadow-card hover:border-foreground/30"><Avatar name={n.charAt(0)} size="sm" tone="brand" /><span className="min-w-0"><span className="block text-sm font-medium">{n}</span><span className="block truncate text-[0.75rem] text-muted-foreground">{l}</span></span></button>)}
       </div>
     </div>}
@@ -550,7 +569,7 @@ function RepAccessRow({ r, onCreds }) {
 
 const POSITIONS = [
   ['rep_retail', 'مندوب قطاعي'], ['rep_wholesale', 'مندوب جملة'],
-  ['sup', 'مشرف', []], ['acc', 'محاسب', ['credit', 'review', 'coding']], ['cash', 'موظف خزنة', ['cash']], ['branch', 'مدير فرع', ['credit', 'review', 'coding', 'cash']],
+  ['sup', 'مشرف', []], ['acc', 'محاسب', ['credit', 'review', 'coding']], ['cash', 'موظف خزنة', ['cash']], ['stock', 'أمين مخزن', ['stock']], ['branch', 'مدير فرع', ['credit', 'review', 'coding', 'cash']],
 ];
 const newPassword = () => { const c = 'abcdefghjkmnpqrstuvwxyz23456789', a = new Uint32Array(8); crypto.getRandomValues(a); return Array.from(a, (x) => c[x % c.length]).join(''); };
 const credsText = (x) => `دفتر السلطان\nاللينك: ${location.origin}${location.pathname}\nالاسم: ${x.full_name}\nاسم المستخدم: ${x.username}\nكلمة المرور: ${x.password}`;
@@ -699,14 +718,9 @@ export function ReportPage() {
   const short = tot('custody'), closedN = rows.filter((x) => x.closing).length, waitN = rows.filter((x) => x.waitCash).length;
   const stopped = rows.filter((x) => x.over);
   const idle = rows.filter((x) => !x.moves);
-  const [tab, setTab] = useState('collection');
   const repIds = new Set(rows.map((x) => x.r.id));
   const dayTx = rows.flatMap((x) => x.td).sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
   const newCust = data.customers.filter((c) => repIds.has(c.rep_id) && !c.moved_from && dayKey(c.created_at) === day).sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
-  const shift = (n) => { const d = new Date(day + 'T12:00:00'); d.setDate(d.getDate() + n); const k = dayKey(d); setDay(k > todayK ? todayK : k); };
-  const custName = (id) => raw.customers.find((c) => c.id === id)?.name || '—';
-  const time = (x) => new Intl.DateTimeFormat('ar-EG-u-nu-latn', { hour: 'numeric', minute: '2-digit' }).format(new Date(x));
-  const list = tab === 'customers' || tab === 'custody' ? null : dayTx.filter((t) => t.kind === tab);
   const paidList = rows.flatMap((x) => x.paidRc).sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
   const [backing, setBacking] = useState(false);
   const backup = async () => {
@@ -735,11 +749,7 @@ export function ReportPage() {
       <div><h2 className="text-2xl font-bold tracking-tight">النتيجة اليومية</h2>
         <p className="mt-1 text-sm text-muted-foreground">{agency !== 'all' && agencyName(agency) ? `توكيل ${agencyName(agency)} · ` : ''}{new Intl.DateTimeFormat('ar-EG-u-nu-latn', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(day + 'T12:00:00'))}{!isToday && <> · <button className="font-medium text-brand hover:underline print:hidden" onClick={() => setDay(todayK)}>النهارده</button></>}</p></div>
       <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto print:hidden">
-        <div className="grid min-w-0 flex-[1_1_220px] grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2">
-          <Button variant="outline" size="icon" aria-label="اليوم اللي فات" onClick={() => shift(-1)}><ChevronRight /></Button>
-          <div className="min-w-0 overflow-hidden rounded-md"><Input type="date" value={day} max={todayK} onChange={(e) => setDay(e.target.value || todayK)} aria-label="اختار اليوم" className="block w-full min-w-0 appearance-none sm:w-44" /></div>
-          <Button variant="outline" size="icon" aria-label="اليوم اللي بعده" disabled={isToday} onClick={() => shift(1)}><ChevronLeft /></Button>
-        </div>
+        <DayPicker day={day} setDay={setDay} />
         <div className="flex flex-wrap gap-2 max-sm:w-full [&>*]:max-sm:flex-1">
           <Button variant="outline" onClick={() => window.print()}><FileText />طباعة</Button>
           {(owner || can('credit')) && <Button variant="outline" disabled={backing} onClick={backup}><Archive />كشف المديونية</Button>}
@@ -782,29 +792,51 @@ export function ReportPage() {
             <TD className="text-xs font-normal text-muted-foreground">{closedN} من {rows.length} قفلوا{waitN ? ` · ${waitN} مستني الخزنة` : ''}</TD>
           </TR></tfoot></Table> : <Empty icon={Users} title="لا يوجد مناديب مفعّلين" />}</CardContent>
     </Card>
+    <DayMoves dayTx={dayTx} paidList={paidList} newCust={newCust} showRep />
+  </>;
+}
+
+// What was done on one day: collections, invoices, returns, custody paid back, new customers (النتيجة + the rep's own page)
+function DayMoves({ dayTx, paidList, newCust, showRep, title = 'حركة اليوم', extra }) {
+  const { raw, go, nameOf } = useApp();
+  const [tab, setTab] = useState('collection');
+  const custName = (id) => raw.customers.find((c) => c.id === id)?.name || '—';
+  const time = (x) => new Intl.DateTimeFormat('ar-EG-u-nu-latn', { hour: 'numeric', minute: '2-digit' }).format(new Date(x));
+  const list = tab === 'customers' || tab === 'custody' ? null : dayTx.filter((t) => t.kind === tab);
+  return <>
     <Card>
-      <CardHeader className="flex-row flex-wrap items-center justify-between gap-3"><CardTitle>حركة اليوم</CardTitle>
+      <CardHeader className="flex-row flex-wrap items-center justify-between gap-3"><CardTitle>{title}</CardTitle>{extra}
         <div className="max-w-full overflow-x-auto"><Segmented className="[&_button]:whitespace-nowrap [&_button]:px-2.5" value={tab} onChange={setTab} options={[['collection', `تحصيل (${dayTx.filter((t) => t.kind === 'collection').length})`], ['invoice', `فواتير (${dayTx.filter((t) => t.kind === 'invoice').length})`], ['return', `مرتجع (${dayTx.filter((t) => t.kind === 'return').length})`], ['custody', `عهدة (${paidList.length})`], ['customers', `عملاء جدد (${newCust.length})`]]} /></div></CardHeader>
       <CardContent className="p-0">
         {list ? (list.length ? <div className="divide-y">{list.map((t) => <button key={t.id} onClick={() => go({ name: 'customer', id: t.customer_id })} className="flex w-full items-center gap-3 px-4 py-3 text-start hover:bg-muted/50 sm:px-6">
           <div className="min-w-0 flex-1"><div className="truncate font-medium">{custName(t.customer_id)}</div>
-            <div className="truncate text-xs text-muted-foreground">{nameOf(t.rep_id)} · {time(t.created_at)}{t.invoice_no ? ` · فاتورة ${t.invoice_no}` : ''}</div></div>
+            <div className="truncate text-xs text-muted-foreground">{[showRep && nameOf(t.rep_id), time(t.created_at)].filter(Boolean).join(' · ')}{t.invoice_no ? ` · فاتورة ${t.invoice_no}` : ''}</div></div>
           <div className={cn('tnum shrink-0 font-semibold', t.kind === 'collection' && 'text-success')}>{money(t.amount)}</div>
         </button>)}
           <div className="flex items-center justify-between bg-muted/50 px-4 py-3 font-bold sm:px-6"><span>الإجمالي</span><span className="tnum">{money(list.reduce((a, t) => a + Number(t.amount), 0))}</span></div></div>
           : <Empty icon={CalendarDays} title="مفيش حركة" />)
           : tab === 'custody' ? (paidList.length ? <div className="divide-y">{paidList.map((x) => <div key={x.id} className="flex items-center gap-3 px-4 py-3 sm:px-6">
-            <div className="min-w-0 flex-1"><div className="truncate font-medium">{nameOf(x.rep_id)}</div><div className="truncate text-xs text-muted-foreground">{['سداد عهدة', time(x.created_at), Number(x.wallet) > 0 && `فودافون ${money(x.wallet)}`, x.note].filter(Boolean).join(' · ')}</div></div>
+            <div className="min-w-0 flex-1">{showRep && <div className="truncate font-medium">{nameOf(x.rep_id)}</div>}<div className="truncate text-xs text-muted-foreground">{['سداد عهدة', time(x.created_at), Number(x.wallet) > 0 && `فودافون ${money(x.wallet)}`, x.note].filter(Boolean).join(' · ')}</div></div>
             <div className="tnum shrink-0 font-semibold text-success">{money(Number(x.cash) + Number(x.wallet))}</div></div>)}
-            <div className="flex items-center justify-between bg-muted/50 px-4 py-3 font-bold sm:px-6"><span>الإجمالي</span><span className="tnum">{money(tot('paid'))}</span></div></div>
+            <div className="flex items-center justify-between bg-muted/50 px-4 py-3 font-bold sm:px-6"><span>الإجمالي</span><span className="tnum">{money(paidList.reduce((a, x) => a + Number(x.cash) + Number(x.wallet), 0))}</span></div></div>
             : <Empty icon={Check} title="مفيش سداد عهدة" />)
           : (newCust.length ? <div className="divide-y">{newCust.map((c) => <button key={c.id} onClick={() => go({ name: 'customer', id: c.id })} className="flex w-full items-center gap-3 px-4 py-3 text-start hover:bg-muted/50 sm:px-6">
-            <div className="min-w-0 flex-1"><div className="truncate font-medium">{c.name}</div><div className="truncate text-xs text-muted-foreground">{[c.owner_name, nameOf(c.rep_id), time(c.created_at)].filter(Boolean).join(' · ')}</div></div>
+            <div className="min-w-0 flex-1"><div className="truncate font-medium">{c.name}</div><div className="truncate text-xs text-muted-foreground">{[c.owner_name, showRep && nameOf(c.rep_id), time(c.created_at)].filter(Boolean).join(' · ')}</div></div>
             {c.status === 'pending' ? <Badge variant="warning">بانتظار التكويد</Badge> : c.status === 'rejected' ? <Badge variant="outline">مرفوض</Badge> : <Badge variant="outline">كود {c.code}</Badge>}
           </button>)}</div> : <Empty icon={UserPlus} title="مفيش عملاء جدد" />)}
       </CardContent>
     </Card>
   </>;
+}
+// ‹ date › picker, no future days
+function DayPicker({ day, setDay }) {
+  const todayK = dayKey();
+  const shift = (n) => { const d = new Date(day + 'T12:00:00'); d.setDate(d.getDate() + n); const k = dayKey(d); setDay(k > todayK ? todayK : k); };
+  return <div className="grid min-w-0 flex-[1_1_220px] grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2">
+    <Button variant="outline" size="icon" aria-label="اليوم اللي فات" onClick={() => shift(-1)}><ChevronRight /></Button>
+    <div className="min-w-0 overflow-hidden rounded-md"><Input type="date" value={day} max={todayK} onChange={(e) => setDay(e.target.value || todayK)} aria-label="اختار اليوم" className="block w-full min-w-0 appearance-none sm:w-44" /></div>
+    <Button variant="outline" size="icon" aria-label="اليوم اللي بعده" disabled={day >= todayK} onClick={() => shift(1)}><ChevronLeft /></Button>
+  </div>;
 }
 
 /* ================= cash office ================= */
