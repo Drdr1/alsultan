@@ -33,12 +33,16 @@ export function RepHome() {
   const today = useToday();
   const late = today.day && today.day < dayKey();
   const overdue = sum.customers.filter((c) => stats.get(c.id).overdue).length;
-  const [day, setDay] = useState(today.day || dayKey());
+  // default: what he did since his last closing (empties when he closes with the cash office); a picked day shows that date
+  const [picked, setDay] = useState(null);
+  const day = picked || today.day || dayKey();
   const label = dayLabeler(data.closings, data.transactions, me.id);
   const mineTx = data.transactions.filter((t) => t.rep_id === me.id && t.status === 'approved');
-  const dayTx = mineTx.filter((t) => label(t) === day).sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
-  const paidList = (data.receipts || []).filter((x) => x.rep_id === me.id && !x.closing_id && dayKey(x.created_at) === day);
-  const newCust = data.customers.filter((c) => c.rep_id === me.id && !c.moved_from && dayKey(c.created_at) === day);
+  const since = today.last ? new Date(today.last.created_at).getTime() : 0;
+  const after = (x) => new Date(x).getTime() > since;
+  const dayTx = (picked ? mineTx.filter((t) => label(t) === day) : mineTx.filter((t) => t.created_by === me.id && after(t.created_at))).sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+  const paidList = (data.receipts || []).filter((x) => x.rep_id === me.id && !x.closing_id && (picked ? dayKey(x.created_at) === day : after(x.created_at)));
+  const newCust = data.customers.filter((c) => c.rep_id === me.id && !c.moved_from && (picked ? dayKey(c.created_at) === day : after(c.created_at)));
   return <>
     <Greeting name={me.full_name}>
       <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap">
@@ -77,7 +81,7 @@ export function RepHome() {
       <div className="xl:col-span-2"><CreditCard sum={sum} /></div>
       <div className="xl:col-span-3"><TrendCard txs={data.transactions} /></div>
     </div>
-    <DayMoves dayTx={dayTx} paidList={paidList} newCust={newCust} title={day === dayKey() ? 'حركتي النهارده' : 'حركتي يوم ' + fmtDate(day + 'T12:00:00')} extra={<div className="w-full sm:w-auto print:hidden"><DayPicker day={day} setDay={setDay} /></div>} />
+    <DayMoves dayTx={dayTx} paidList={paidList} newCust={newCust} title={picked ? 'حركتي يوم ' + fmtDate(day + 'T12:00:00') : 'حركتي'} extra={<div className="flex w-full items-center gap-2 sm:w-auto print:hidden">{picked && <Button variant="ghost" size="sm" onClick={() => setDay(null)}>دلوقتي</Button>}<DayPicker day={day} setDay={setDay} /></div>} />
     <Card className="pb-5">
       <CardHeader><div><CardTitle>عملائي</CardTitle></div></CardHeader>
       <CustomerTable list={sum.customers} onCollect={(id) => open({ type: 'collect', id })}  />
