@@ -182,24 +182,28 @@ curl -fsSL $RAW/deploy/install.sh | SKIP_DEPS=1 bash -s -- "$DOMAIN"
 UP
 cat > /usr/local/bin/alsultan-reset <<'RS'
 #!/bin/bash
-# Before launch: wipe all test data (customers, invoices, collections, closings, cash, photos, every account
-# except the owners). Agencies and owner logins stay. A backup is taken first.
+# Wipe test data: customers, invoices, collections, closings, cash, photos. A backup is taken first.
+#   sudo alsultan-reset                 -> also deletes every account except the owners
+#   sudo alsultan-reset --keep-accounts -> keeps all accounts (only the test t.* accounts are removed)
 set -e
-read -rp "This deletes ALL customers, transactions, cash records and every account except the owners. Type RESET to confirm: " ok
+KEEP=0; [ "$1" = "--keep-accounts" ] && KEEP=1
+if [ $KEEP = 1 ]; then MSG="This deletes ALL customers, transactions and cash records. Accounts stay (test t.* accounts are removed)."; else MSG="This deletes ALL customers, transactions, cash records and every account except the owners."; fi
+read -rp "$MSG Type RESET to confirm: " ok
 [ "$ok" = RESET ] || { echo "Cancelled"; exit 1; }
 /usr/local/bin/alsultan-backup && echo "Backup taken in /opt/alsultan/backups"
-docker exec -i supabase-db psql -v ON_ERROR_STOP=1 -q -U supabase_admin -d postgres <<'SQL'
+if [ $KEEP = 1 ]; then WHO="username like 't.%' and not coalesce(is_owner, false)"; else WHO="not coalesce(is_owner, false)"; fi
+docker exec -i supabase-db psql -v ON_ERROR_STOP=1 -q -U supabase_admin -d postgres <<SQL
 begin;
 set local session_replication_role = replica;
 truncate public.cash_closings, public.cash_receipts, public.transactions, public.day_closings, public.customers, public.audit_log;
-delete from public.profiles where not coalesce(is_owner, false);
+delete from public.profiles where $WHO;
 delete from auth.identities where user_id not in (select id from public.profiles);
 delete from auth.users where id not in (select id from public.profiles);
 delete from storage.objects where bucket_id = 'shop-photos';
 commit;
 SQL
 find /opt/alsultan/supabase/volumes/storage -type d -name shop-photos -prune -exec sh -c 'rm -rf "$1"/*' _ {} \; 2>/dev/null || true
-echo "Done: test data wiped. Owners left:"
+echo "Done: test data wiped. Accounts left:"
 docker exec supabase-db psql -U supabase_admin -d postgres -tAc "select username from public.profiles order by 1"
 RS
 cat > /usr/local/bin/alsultan-testusers <<'TU'
@@ -272,6 +276,6 @@ cat "$CRED"
 echo "Backups:         every day at 3 AM in $BASE/backups"
 echo "Update the app:  sudo alsultan-update"
 echo "Test accounts:   sudo alsultan-testusers"
-echo "Wipe test data:  sudo alsultan-reset   (before launch only)"
+echo "Wipe test data:  sudo alsultan-reset   (add --keep-accounts to keep staff accounts)"
 }
 main "$@" </dev/null
