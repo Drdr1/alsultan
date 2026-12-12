@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { LayoutDashboard, Users, Store, AlertTriangle, ClipboardCheck, UserPlus, Bell, LogOut, ChevronLeft, ArrowRight, Zap, Home, Archive, Moon, Sun, ShareIcon, BellRingingIcon as BellRinging, Settings, FileText, CalendarDays, Wallet, PanelToggle, Lock } from './icons.jsx';
+import { LayoutDashboard, Users, Store, AlertTriangle, ClipboardCheck, UserPlus, Bell, LogOut, ChevronLeft, ArrowRight, Zap, Home, Archive, Moon, Sun, ShareIcon, BellRingingIcon as BellRinging, Settings, FileText, CalendarDays, Wallet, PanelToggle, Lock, KeyIcon } from './icons.jsx';
+import { useDialogs } from './dialogs.jsx';
 import { TERM_DAYS, money, REP_TYPE, fmtDate, pendingReceipt } from '../lib/core.js';
 // a cashier with no other job lands straight on the cash office
 import { stockOnly } from '../lib/core.js';
@@ -136,6 +137,7 @@ function BellMenu() {
 
 export function Layout({ children }) {
   const { me, view, stack, nav, back, signOut, live, data, api, agencyName } = useApp();
+  const openDlg = useDialogs();
   const items = useNav();
   const active = view.name === 'rep' ? 'reps' : view.name === 'customer' ? (stack[0]?.name || 'home') : view.name;
   const trail = [];
@@ -170,13 +172,13 @@ export function Layout({ children }) {
       <div className="mt-auto grid gap-3 p-3">
         {mini ? <>
           <span title={live === 'SUBSCRIBED' ? 'متصل · التحديث لحظي' : 'جاري إعادة الاتصال…'} className={cn('mx-auto size-2 rounded-full', live === 'SUBSCRIBED' ? 'bg-success animate-pulse' : 'bg-warning')} />
-          <div className="grid justify-items-center gap-2"><span title={me.full_name}><Avatar name={me.full_name.charAt(0)} tone="brand" /></span><Button variant="ghost" size="icon" onClick={signOut} title="تسجيل الخروج" aria-label="تسجيل الخروج"><LogOut /></Button></div>
+          <div className="grid justify-items-center gap-2"><span title={me.full_name}><Avatar name={me.full_name.charAt(0)} tone="brand" /></span><Button variant="ghost" size="icon" onClick={() => openDlg({ type: 'password' })} title="تغيير كلمة المرور" aria-label="تغيير كلمة المرور"><KeyIcon /></Button><Button variant="ghost" size="icon" onClick={signOut} title="تسجيل الخروج" aria-label="تسجيل الخروج"><LogOut /></Button></div>
         </> : <>
         <div className="flex items-center gap-2 whitespace-nowrap px-3 text-xs text-muted-foreground"><span className={cn('size-2 rounded-full', live === 'SUBSCRIBED' ? 'bg-success animate-pulse' : 'bg-warning')} />{live === 'SUBSCRIBED' ? 'متصل · التحديث لحظي' : 'جاري إعادة الاتصال…'}</div>
         <div className="flex items-center gap-3 rounded-lg border bg-card p-2.5 shadow-card">
           <Avatar name={me.full_name.charAt(0)} tone="brand" />
           <div className="min-w-0 flex-1"><div className="truncate text-sm font-medium">{me.full_name}</div><div className="truncate text-xs text-muted-foreground">{me.role === 'admin' ? (me.title || (me.is_owner ? 'مدير عام' : scopeLabel(me.scopes, agencyName) || 'مدير')) : [REP_TYPE[me.rep_type] || 'مندوب مبيعات', agencyName(me.agency_id)].filter(Boolean).join(' · ')}</div></div>
-          <Button variant="ghost" size="icon" onClick={signOut} title="تسجيل الخروج" aria-label="تسجيل الخروج"><LogOut /></Button>
+          <Button variant="ghost" size="icon" onClick={() => openDlg({ type: 'password' })} title="تغيير كلمة المرور" aria-label="تغيير كلمة المرور"><KeyIcon /></Button><Button variant="ghost" size="icon" onClick={signOut} title="تسجيل الخروج" aria-label="تسجيل الخروج"><LogOut /></Button>
         </div></>}
       </div>
     </aside>
@@ -195,6 +197,7 @@ export function Layout({ children }) {
         {me.role === 'admin' && !cashierOnly(me) && items.some(([k]) => k === 'cash') && <Button variant="outline" size="icon" className="lg:hidden" onClick={() => nav('cash')} aria-label="الخزنة"><Wallet /></Button>}
         {me.is_owner && <Button variant="outline" size="icon" className="lg:hidden" onClick={() => nav('settings')} aria-label="الإعدادات"><Settings /></Button>}
         {!stockOnly(me) && <BellMenu />}
+        {!me.is_owner && <Button variant="outline" size="icon" className="lg:hidden" onClick={() => openDlg({ type: 'password' })} aria-label="تغيير كلمة المرور"><KeyIcon /></Button>}
         <Button variant="outline" size="icon" className="lg:hidden" onClick={signOut} aria-label="تسجيل الخروج"><LogOut /></Button>
       </header>
       <main className="mx-auto grid w-full grid-cols-[minmax(0,1fr)] max-w-[1800px] gap-4 px-3 pb-28 pt-4 print:p-0 sm:gap-6 sm:px-4 sm:pt-6 md:px-8 lg:pb-10">

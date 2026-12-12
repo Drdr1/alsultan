@@ -18,6 +18,7 @@ export function DialogsProvider({ children }) {
     {d?.type === 'correction' && <CorrectionDialog id={d.id} onClose={close} />}
     {d?.type === 'return' && <ReturnDialog id={d.id} onClose={close} />}
     {d?.type === 'close-day' && <CloseDayDialog day={d.day} onClose={close} />}
+    {d?.type === 'password' && <PasswordDialog onClose={close} />}
     {d?.type === 'transfer' && <TransferDialog repId={d.id} onClose={close} />}
   </Ctx.Provider>;
 }
@@ -215,6 +216,26 @@ function ReturnDialog({ id, onClose }) {
       <Field label="الأصناف / السبب"><Textarea name="note" rows={2} placeholder="مثلاً: 5 كراتين منتهية الصلاحية" required /></Field>
       <FormError>{error}</FormError>
       <div className="flex gap-2"><Button type="submit" className="flex-1" size="lg" disabled={busy}>{direct ? 'تسجيل المرتجع' : 'إرسال للإدارة'}</Button><Button type="button" variant="outline" size="lg" onClick={onClose}>إلغاء</Button></div>
+    </form>
+  </Dialog>;
+}
+
+function PasswordDialog({ onClose }) {
+  const { api, toast } = useApp();
+  const { busy, error, submit } = useSubmit(async (fd) => {
+    const n = String(fd.get('new') || '');
+    if (n.length < 6) throw new Error('كلمة المرور 6 حروف على الأقل');
+    if (n !== fd.get('again')) throw new Error('كلمة المرور الجديدة مش زي التأكيد');
+    await api.changeMyPassword(String(fd.get('old') || ''), n);
+    toast('اتغيرت كلمة المرور');
+  }, onClose);
+  return <Dialog open onClose={onClose} title="تغيير كلمة المرور">
+    <form onSubmit={submit} className="grid gap-4" noValidate>
+      <Field label="كلمة المرور الحالية"><Input name="old" type="password" dir="ltr" autoComplete="current-password" required /></Field>
+      <Field label="كلمة المرور الجديدة"><Input name="new" type="password" dir="ltr" autoComplete="new-password" minLength={6} required /></Field>
+      <Field label="تأكيد كلمة المرور الجديدة"><Input name="again" type="password" dir="ltr" autoComplete="new-password" required /></Field>
+      <FormError>{error}</FormError>
+      <div className="flex gap-2"><Button type="submit" className="flex-1" size="lg" disabled={busy}>حفظ</Button><Button type="button" variant="outline" size="lg" onClick={onClose}>إلغاء</Button></div>
     </form>
   </Dialog>;
 }

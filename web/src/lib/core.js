@@ -376,6 +376,12 @@ export function DemoBackend() {
       db.profiles.push(p); db.passwords[u] = password;
       commit({ table: 'profiles', type: 'INSERT', row: p }); return p.id;
     },
+    async changeMyPassword(oldPw, newPw) {
+      const m = requireActive();
+      if (db.passwords[m.username] !== oldPw) throw new Error('كلمة المرور الحالية غلط');
+      if (String(newPw || '').length < 6) throw new Error('كلمة المرور 6 حروف على الأقل');
+      db.passwords[m.username] = newPw; persist();
+    },
     async setPassword(id, password) {
       const m = requireActive(); if (!isOwner(m)) throw new Error('تغيير كلمة المرور للمدير العام بس');
       if (String(password || '').length < 6) throw new Error('كلمة المرور 6 حروف على الأقل');
@@ -593,6 +599,12 @@ export async function SupabaseBackend() {
     async createUser(x) {
       const { data, error } = await sb.rpc('admin_create_user', { p_username: x.username, p_password: x.password, p_full_name: x.full_name, p_email_domain: CFG.emailDomain || 'alsultan.app', p_role: x.role, p_agency: x.agency_id || null, p_rep_type: x.rep_type || null, p_credit_limit: Number(x.credit_limit) || 0, p_title: x.title || null, p_scopes: x.scopes || [], p_perms: x.perms || [] });
       fail(error); return done(data);
+    },
+    async changeMyPassword(oldPw, newPw) {
+      if (String(newPw || '').length < 6) throw new Error('كلمة المرور 6 حروف على الأقل');
+      const { data: s } = await sb.auth.getUser(); const { data: p } = await sb.from('profiles').select('username').eq('id', s.user.id).single();
+      const { error: e1 } = await sb.auth.signInWithPassword({ email: email(p.username), password: oldPw }); if (e1) throw new Error('كلمة المرور الحالية غلط');
+      const { error } = await sb.auth.updateUser({ password: newPw }); if (error) throw new Error(/different/i.test(error.message) ? 'دي نفس كلمة المرور القديمة' : error.message);
     },
     async setPassword(id, password) { const { error } = await sb.rpc('admin_set_password', { p_id: id, p_password: password }); fail(error); },
     async setSetting(key, value) { const { data, error } = await sb.from('app_settings').update({ value: !!value }).eq('key', key).select('key'); fail(error); if (!data?.length) throw new Error('للمدير العام بس'); changed(); },

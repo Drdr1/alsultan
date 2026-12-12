@@ -659,12 +659,14 @@ function RulesCard() {
 export function SettingsPage() {
   const { raw, owner, api, toast } = useApp();
   const [creds, setCreds] = useState(null);
+  const openDlg = useDialogs();
   if (!owner) return <Empty icon={Lock} title="الصفحة دي للمدير العام بس" />;
   const owners = raw.profiles.filter((p) => p.role === 'admin' && p.is_owner);
   const managers = raw.profiles.filter((p) => p.role === 'admin' && !p.is_owner);
   const reps = raw.profiles.filter((p) => p.role === 'rep');
   const show = (c) => { setCreds(c); window.scrollTo({ top: 0, behavior: 'smooth' }); };
   return <>
+    <div className="flex justify-end lg:hidden"><Button variant="outline" onClick={() => openDlg({ type: 'password' })}>تغيير كلمة المرور بتاعتي</Button></div>
     <CredsCard creds={creds} onClose={() => setCreds(null)} />
     <AddUserCard onCreated={show} />
     <RulesCard />
