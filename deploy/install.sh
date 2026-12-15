@@ -208,8 +208,44 @@ docker exec supabase-db psql -U supabase_admin -d postgres -tAc "select username
 RS
 cat > /usr/local/bin/alsultan-testusers <<'TU'
 #!/bin/bash
-# Pre-launch testing: create 7 test accounts (password test1234). sudo alsultan-reset removes them later.
+# Testing: create 7 test accounts t.* (password test1234).
+# sudo alsultan-testusers --remove : delete the t.* accounts and everything their test reps entered (real data stays)
 set -e
+if [ "$1" = "--remove" ]; then
+docker exec -i supabase-db psql -v ON_ERROR_STOP=1 -q -U supabase_admin -d postgres <<'SQL'
+begin;
+create temp table _t on commit drop as select id from public.profiles where username like 't.%' and not coalesce(is_owner, false);
+create temp table _c on commit drop as select id from public.customers where rep_id in (select id from _t);
+set local session_replication_role = replica;
+-- everything the test reps had: their traders, entries, closings, cash receipts
+delete from public.transactions where customer_id in (select id from _c) or rep_id in (select id from _t);
+delete from public.cash_receipts where rep_id in (select id from _t);
+delete from public.day_closings where rep_id in (select id from _t);
+update public.customers set moved_from = null where moved_from in (select id from _c);
+update public.customers set moved_to = null where moved_to in (select id from _c);
+delete from public.customers where id in (select id from _c);
+-- a test cashier shift with no receipts left is removed
+delete from public.cash_closings x where x.created_by in (select id from _t)
+  and not exists (select 1 from public.cash_receipts r where r.created_by in (select id from _t));
+-- test admins only reviewed / created: clear those marks on real rows
+update public.customers set created_by = null where created_by in (select id from _t);
+update public.customers set reviewed_by = null where reviewed_by in (select id from _t);
+update public.customers set deleted_by = null where deleted_by in (select id from _t);
+update public.transactions set created_by = null where created_by in (select id from _t);
+update public.transactions set reviewed_by = null where reviewed_by in (select id from _t);
+-- a test cashier who took real money stays (stopped), so the cash record keeps who received it
+update public.profiles set active = false where id in (select id from _t)
+  and (exists (select 1 from public.cash_receipts r where r.created_by = profiles.id) or exists (select 1 from public.cash_closings x where x.created_by = profiles.id));
+delete from public.profiles where id in (select id from _t) and active is not false;
+delete from public.profiles where id in (select id from _t) and not exists (select 1 from public.cash_receipts r where r.created_by = profiles.id) and not exists (select 1 from public.cash_closings x where x.created_by = profiles.id);
+delete from auth.identities where user_id not in (select id from public.profiles);
+delete from auth.users where id not in (select id from public.profiles);
+commit;
+SQL
+echo "Done. Test accounts left (kept only if they received real cash, now stopped):"
+docker exec supabase-db psql -U supabase_admin -d postgres -tAc "select username from public.profiles where username like 't.%' order by 1"
+exit 0
+fi
 docker exec -i supabase-db psql -v ON_ERROR_STOP=1 -q -U supabase_admin -d postgres <<'SQL'
 do $$
 declare t uuid := (select id from public.agencies where name = 'تايجر'); m uuid := (select id from public.agencies where name = 'مولفيكس');
@@ -275,7 +311,7 @@ echo "Owner accounts:  (saved in $CRED)"
 cat "$CRED"
 echo "Backups:         every day at 3 AM in $BASE/backups"
 echo "Update the app:  sudo alsultan-update"
-echo "Test accounts:   sudo alsultan-testusers"
+echo "Test accounts:   sudo alsultan-testusers   (--remove deletes them)"
 echo "Wipe test data:  sudo alsultan-reset   (add --keep-accounts to keep staff accounts)"
 }
 main "$@" </dev/null
