@@ -538,10 +538,13 @@ language sql immutable as $$
 $$;
 -- a trader moved to another rep keeps his phone on the new record only (moved_to marks the old one)
 drop index if exists public.customers_phone_key;
-create unique index if not exists customers_phone_key2 on public.customers (public.norm_phone(phone)) where status not in ('rejected','moved') and moved_to is null and coalesce(phone, '') <> '';
-create or replace function public.phone_owner(p text) returns text
+-- one shop can be served by several reps (e.g. retail + premium): the phone is unique per rep only (DR 2026-12-15)
+drop index if exists public.customers_phone_key2;
+create unique index if not exists customers_phone_rep_key on public.customers (rep_id, public.norm_phone(phone)) where status not in ('rejected','moved','deleted') and moved_to is null and coalesce(phone, '') <> '';
+drop function if exists public.phone_owner(text);
+create or replace function public.phone_owner(p text, r uuid) returns text
 language sql stable security definer set search_path = public as $$
-  select name from public.customers where status not in ('rejected','moved') and moved_to is null and public.norm_phone(phone) = public.norm_phone(p) limit 1
+  select name from public.customers where rep_id = r and status not in ('rejected','moved','deleted') and moved_to is null and public.norm_phone(phone) = public.norm_phone(p) limit 1
 $$;
 
 drop function if exists public.add_customer(text, text, text, text, numeric, timestamptz, uuid, text);
@@ -554,7 +557,7 @@ declare c public.customers;
 begin
   c.name := trim(p_name); c.owner_name := nullif(trim(p_owner_name),''); c.phone := nullif(trim(p_phone),''); c.location := nullif(trim(p_location),''); c.photo := nullif(p_photo,'');
   if public.customer_missing(c) is not null then raise exception 'ناقص: %', public.customer_missing(c); end if;
-  if public.phone_owner(c.phone) is not null then raise exception 'رقم التليفون ده متسجل لعميل تاني (%)', public.phone_owner(c.phone); end if;
+  if public.phone_owner(c.phone, coalesce(p_rep_id, auth.uid())) is not null then raise exception 'رقم التليفون ده متسجل عند نفس المندوب (%)', public.phone_owner(c.phone, coalesce(p_rep_id, auth.uid())); end if;
   insert into public.customers (rep_id, name, owner_name, phone, location, photo, debt_type, opening_amount, opening_date)
   values (coalesce(p_rep_id, auth.uid()), c.name, c.owner_name, c.phone, c.location, c.photo, p_debt_type,
           greatest(coalesce(p_opening, 0), 0), p_opening_date)

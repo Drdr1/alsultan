@@ -129,13 +129,13 @@ function AddCustomerDialog({ onClose }) {
   const direct = (me.role === 'admin' && can('coding')) || !settings.coding_required;
   const today = new Date().toISOString().slice(0, 10), minD = new Date(Date.now() - 365 * DAY).toISOString().slice(0, 10);
   const [name, setName] = useState(''); const [phone, setPhone] = useState(''); const [photo, setPhoto] = useState(null);
-  const dupPhone = normPhone(phone).length > 6 ? data.customers.find((c) => normPhone(c.phone) === normPhone(phone)) : null;
+  const dupPhone = normPhone(phone).length > 6 ? data.customers.find((c) => c.rep_id === me.id && !c.moved_to && normPhone(c.phone) === normPhone(phone)) : null;
   const dup = !dupPhone && name.trim() ? data.customers.find((c) => c.name === name.trim()) : null;
   const { busy, error, submit } = useSubmit(async (fd) => {
     const n = String(fd.get('name') || '').trim(); if (!n) throw new Error('اكتب اسم المحل');
     const owner = String(fd.get('owner_name') || '').trim(); if (!owner) throw new Error('اكتب اسم صاحب المحل');
     if (!String(fd.get('phone') || '').trim()) throw new Error('اكتب رقم التليفون');
-    if (dupPhone) throw new Error('رقم التليفون ده متسجل لعميل تاني');
+    if (dupPhone) throw new Error('رقم التليفون ده متسجل عندك قبل كده');
     if (!String(fd.get('location') || '').trim()) throw new Error('اكتب العنوان');
     if (settings.photo_required && !photo) throw new Error('صوّر المحل');
     const opening = fd.get('opening') ? parseAmount(fd.get('opening')) : 0;

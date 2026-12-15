@@ -416,8 +416,9 @@ export function DemoBackend() {
       const m = requireActive();
       const miss = missingFor({ name: (name || '').trim(), owner_name: (owner_name || '').trim(), phone: (phone || '').trim(), location: (location || '').trim(), photo }, settingsOf(demoSettings()));
       if (miss.length) throw new Error('ناقص: ' + miss.join('، '));
-      const taken = db.customers.find((x) => x.status !== 'rejected' && normPhone(x.phone) === normPhone(phone));
-      if (taken) throw new Error(`رقم التليفون ده متسجل لعميل تاني (${taken.name})`);
+      const forRep = m.role === 'admin' && rep_id ? rep_id : m.id;
+      const taken = db.customers.find((x) => x.rep_id === forRep && !['rejected', 'moved', 'deleted'].includes(x.status) && !x.moved_to && normPhone(x.phone) === normPhone(phone));
+      if (taken) throw new Error(`رقم التليفون ده متسجل عند نفس المندوب (${taken.name})`);
       if (m.role === 'admin' && rep_id && !repVisible(m, rep_id)) throw new Error('المندوب ده مش في توكيلك');
       const owner = m.role === 'admin' && rep_id ? db.profiles.find((x) => x.id === rep_id) : m;
       const debt_type = owner?.rep_type || 'retail';
