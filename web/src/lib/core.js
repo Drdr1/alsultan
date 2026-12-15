@@ -25,7 +25,7 @@ export const parseAmount = (s) => {
 export const safe = (fn, fallback) => { try { return fn(); } catch { return fallback; } };
 export const KIND = { opening: 'رصيد افتتاحي', invoice: 'فاتورة آجل', collection: 'تحصيل', return: 'مرتجع', correction: 'تصحيح', transfer: 'نقل رصيد' };
 // Admin permissions an owner can give a manager (owners have all of them).
-export const PERMS = { credit: 'تعديل حد الائتمان', review: 'التصحيح والمرتجعات', coding: 'تكويد العملاء', cash: 'استلام الخزنة', stock: 'قائمة الموقوفين (أمين مخزن)' };
+export const PERMS = { credit: 'تعديل حد الائتمان', review: 'التصحيح والمرتجعات', coding: 'تكويد العملاء', cash: 'استلام الخزنة', stock: 'قائمة الموقوفين (أمين مخزن)', moves: 'يشوف حركة المناديب' };
 // Cash office: each closing waits for the cashier, who writes what he actually got (cash / Vodafone Cash).
 // What the rep collected but has not handed in yet (e.g. stuck in a wallet with a monthly limit) stays on him as custody (عهدة).
 export const receivedOf = (receipts, closingId) => (receipts || []).filter((x) => x.closing_id === closingId).reduce((a, x) => a + Number(x.cash) + Number(x.wallet), 0);

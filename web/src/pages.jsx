@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Wallet, FileText, UserPlus, Store, AlertTriangle, Lock, TrendingDown, Users, Phone, MapPin, CalendarDays, PencilLine, Check, X, ClipboardCheck, Archive, ShieldCheck, Clock, Zap, BellRing, ChevronLeft, ChevronRight, Search, ArrowRight, Download, Transfer } from './components/icons.jsx';
-import { money, fmtDate, fmtDT, monthKey, monthLabel, effect, signed, dueOf, dayKey, dayLabeler, missingFor, custodyOf, pendingReceipt, receivedOf, cashSheet, analyzeCustomer, KIND, PERMS, TYPE, REP_TYPE, TERM_DAYS, DAY, parseAmount } from './lib/core.js';
+import { money, fmtDate, fmtDT, monthKey, monthLabel, effect, signed, dueOf, dayKey, dayLabeler, openDay, missingFor, custodyOf, pendingReceipt, receivedOf, cashSheet, analyzeCustomer, KIND, PERMS, TYPE, REP_TYPE, TERM_DAYS, DAY, parseAmount } from './lib/core.js';
 import { useApp } from './lib/store.jsx';
 import { downloadXLSX } from './lib/export.js';
 import { statementSheets } from './lib/statement.js';
@@ -26,6 +26,24 @@ function CustodyCard({ repId, mine }) {
   const last = (data.receipts || []).filter((x) => x.rep_id === repId && x.note).slice(-1)[0];
   return <StatCard icon={Wallet} label={mine ? 'عهدة عليك' : 'عهدة مستحقة'} value={money(amt)} sub={amt > 0.009 ? (last?.note || 'لسه متسلمتش للخزنة') : 'مفيش'} tone={amt > 0.009 ? 'danger' : 'default'} />;
 }
+// The rep's moves: by default what he did since his last closing (empties when he closes with the cash office);
+// a picked day shows that date. The rep sees his own; admins see it on the rep's page if they have 'moves'.
+function RepMoves({ repId, mine }) {
+  const { data } = useApp();
+  const today = openDay(data.closings, data.transactions, repId);
+  const [picked, setDay] = useState(null);
+  const day = picked || today.day || dayKey();
+  const label = dayLabeler(data.closings, data.transactions, repId);
+  const repTx = data.transactions.filter((t) => t.rep_id === repId && t.status === 'approved');
+  const since = today.last ? new Date(today.last.created_at).getTime() : 0;
+  const after = (x) => new Date(x).getTime() > since;
+  const dayTx = (picked ? repTx.filter((t) => label(t) === day) : repTx.filter((t) => t.created_by === repId && after(t.created_at))).sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+  const paidList = (data.receipts || []).filter((x) => x.rep_id === repId && !x.closing_id && (picked ? dayKey(x.created_at) === day : after(x.created_at)));
+  const newCust = data.customers.filter((c) => c.rep_id === repId && !c.moved_from && (picked ? dayKey(c.created_at) === day : after(c.created_at)));
+  const name = mine ? 'حركتي' : 'حركة المندوب';
+  return <DayMoves dayTx={dayTx} paidList={paidList} newCust={newCust} title={picked ? name + ' يوم ' + fmtDate(day + 'T12:00:00') : name} extra={<div className="flex w-full items-center gap-2 sm:w-auto print:hidden">{picked && <Button variant="ghost" size="sm" onClick={() => setDay(null)}>دلوقتي</Button>}<DayPicker day={day} setDay={setDay} /></div>} />;
+}
+
 export function RepHome() {
   const { me, data, summaryOf, nav, stats } = useApp();
   const open = useDialogs();
@@ -33,16 +51,6 @@ export function RepHome() {
   const today = useToday();
   const late = today.day && today.day < dayKey();
   const overdue = sum.customers.filter((c) => stats.get(c.id).overdue).length;
-  // default: what he did since his last closing (empties when he closes with the cash office); a picked day shows that date
-  const [picked, setDay] = useState(null);
-  const day = picked || today.day || dayKey();
-  const label = dayLabeler(data.closings, data.transactions, me.id);
-  const mineTx = data.transactions.filter((t) => t.rep_id === me.id && t.status === 'approved');
-  const since = today.last ? new Date(today.last.created_at).getTime() : 0;
-  const after = (x) => new Date(x).getTime() > since;
-  const dayTx = (picked ? mineTx.filter((t) => label(t) === day) : mineTx.filter((t) => t.created_by === me.id && after(t.created_at))).sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
-  const paidList = (data.receipts || []).filter((x) => x.rep_id === me.id && !x.closing_id && (picked ? dayKey(x.created_at) === day : after(x.created_at)));
-  const newCust = data.customers.filter((c) => c.rep_id === me.id && !c.moved_from && (picked ? dayKey(c.created_at) === day : after(c.created_at)));
   return <>
     <Greeting name={me.full_name}>
       <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap">
@@ -81,7 +89,7 @@ export function RepHome() {
       <div className="xl:col-span-2"><CreditCard sum={sum} /></div>
       <div className="xl:col-span-3"><TrendCard txs={data.transactions} /></div>
     </div>
-    <DayMoves dayTx={dayTx} paidList={paidList} newCust={newCust} title={picked ? 'حركتي يوم ' + fmtDate(day + 'T12:00:00') : 'حركتي'} extra={<div className="flex w-full items-center gap-2 sm:w-auto print:hidden">{picked && <Button variant="ghost" size="sm" onClick={() => setDay(null)}>دلوقتي</Button>}<DayPicker day={day} setDay={setDay} /></div>} />
+    <RepMoves repId={me.id} mine />
     <Card className="pb-5">
       <CardHeader><div><CardTitle>عملائي</CardTitle></div></CardHeader>
       <CustomerTable list={sum.customers} onCollect={(id) => open({ type: 'collect', id })}  />
@@ -314,10 +322,11 @@ export function RepDetail({ id }) {
   });
   if (!r) return <Card><Empty title="المندوب غير موجود" /></Card>;
   const s = summaryOf(r);
+  const rd = openDay(data.closings, data.transactions, r.id);
   return <>
     <div className="flex flex-wrap gap-2 print:hidden [&>*]:max-sm:flex-1"><Button variant="outline" onClick={kashf}><Download />كشف المديونية Excel</Button><Button variant="outline" onClick={() => window.print()}><FileText />طباعة</Button>{can('credit') && s.customers.length > 0 && <Button variant="outline" onClick={() => open({ type: 'transfer', id })}><Transfer />نقل العملاء</Button>}</div>
     <div className="grid grid-cols-2 gap-3 md:gap-4 lg:grid-cols-3 min-[1400px]:grid-cols-5 [&>*:last-child]:max-lg:col-span-2">
-      <StatCard icon={TrendingDown} label="تحصيل الشهر" value={money(s.month)} sub={monthLabel(monthKey(Date.now()))} tone="success" />
+      <StatCard icon={TrendingDown} label="تحصيل اليوم" value={money(rd.collections)} sub={fmtDate((rd.day || dayKey()) + 'T12:00:00')} tone="success" />
       <StatCard icon={Store} label="العملاء" value={s.customers.length} />
       <StatCard icon={AlertTriangle} label="عملاء متأخرين" value={s.overdue} tone={s.overdue ? 'danger' : 'default'} />
       <StatCard icon={ShieldCheck} label="حالة الحساب" value={s.over ? 'موقوف' : 'نشط'} sub={s.over ? 'تجاوز حد الائتمان' : 'داخل الحد'} tone={s.over ? 'danger' : 'success'} />
@@ -334,6 +343,7 @@ export function RepDetail({ id }) {
       </CreditCard></div>
       <div className="xl:col-span-3"><TrendCard txs={data.transactions.filter((t) => t.rep_id === id)} /></div>
     </div>
+    {can('moves') && <RepMoves repId={r.id} />}
     <Card className="pb-5"><CardHeader><div><CardTitle>عملاء {r.full_name}</CardTitle><CardDescription>{s.customers.length} عميل</CardDescription></div></CardHeader><CustomerTable list={s.customers} /></Card>
   </>;
 }

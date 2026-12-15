@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Search, Store, Wallet, ChevronLeft, AlertTriangle, FileText, Download } from './icons.jsx';
 import { downloadCSV } from '../lib/export.js';
 import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, BarChart, Bar, Cell } from 'recharts';
-import { money, TERM_DAYS, TYPE, REP_TYPE, DAY, startOfDay } from '../lib/core.js';
+import { money, TERM_DAYS, TYPE, REP_TYPE, DAY, startOfDay, openDay } from '../lib/core.js';
 import { useApp } from '../lib/store.jsx';
 import { Badge, Card, CardHeader, CardTitle, CardDescription, CardContent, Input, Segmented, Table, THead, TBody, TR, TH, TD, Button, Avatar, Empty, Progress, cn } from './ui.jsx';
 
@@ -197,8 +197,9 @@ export function RepBarsCard({ sums, onOpen }) {
 }
 
 export function RepCard({ r, s, onClick }) {
-  const { agencyName } = useApp();
+  const { agencyName, data } = useApp();
   const lv = level(s);
+  const todayCol = openDay(data.closings, data.transactions, r.id).collections;
   return <button onClick={onClick} className={cn('group grid gap-4 rounded-lg border bg-card p-5 text-start shadow-card transition-colors hover:border-foreground/20', s.over && 'border-danger/40')}>
     <div className="flex items-center gap-3">
       <Avatar name={r.full_name.charAt(0)} tone={s.over ? 'danger' : 'brand'} />
@@ -211,7 +212,7 @@ export function RepCard({ r, s, onClick }) {
       <div className="tnum mt-1.5 flex justify-between text-xs text-muted-foreground"><span>{Math.round(s.pct * 100)}% من {money(s.limit)}</span><span className={s.over ? 'font-medium text-danger' : ''}>{s.over ? 'تجاوز ' + money(s.total - s.limit) : 'متاح ' + money(s.limit - s.total)}</span></div>
     </div>
     <div className="flex flex-wrap gap-x-4 gap-y-1 border-t pt-3 text-xs text-muted-foreground">
-      <span>{s.customers.length} عميل</span><span>تحصيل الشهر <span className="tnum font-medium text-foreground">{money(s.month)}</span></span>
+      <span>{s.customers.length} عميل</span><span>تحصيل اليوم <span className="tnum font-medium text-foreground">{money(todayCol)}</span></span>
       {s.overdue > 0 && <span className="inline-flex items-center gap-1 font-medium text-danger"><AlertTriangle className="size-3" />{s.overdue} متأخر</span>}
     </div>
   </button>;
