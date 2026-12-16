@@ -84,6 +84,11 @@ cat > "$SB/volumes/proxy/caddy/Caddyfile" <<'CADDY'
     header -server
 }
 CADDY
+# the temporary address used during the 2026-12-15 domain outage: old links (WhatsApp) go to the real domain
+if [ "$CADDY_SITE" != "${IP:-x}" ] && ! echo "$CADDY_SITE" | grep -q sslip.io; then
+  FALLBACK="$(curl -fsS4 --max-time 5 https://api.ipify.org 2>/dev/null || hostname -I | awk '{print $1}')"
+  [ -n "$FALLBACK" ] && printf '\n%s.sslip.io {\n    redir %s{uri}\n}\n' "$(echo "$FALLBACK" | tr . -)" "$SITE" >> "$SB/volumes/proxy/caddy/Caddyfile"
+fi
 cat > "$SB/docker-compose.alsultan.yml" <<'YML'
 services:
   caddy:
