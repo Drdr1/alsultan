@@ -474,6 +474,15 @@ export function DemoBackend() {
       const x = { id: uid(), day: dayKey(now), agency_id, from_at: last ? last.created_at : null, collections: sh.col, before: sh.before, cash: sh.cash, wallet: sh.wallet, custody: sh.custody, rows: sh.rows, note: (note || '').trim(), created_by: m.id, created_at: now.toISOString() };
       db.cash_closings.push(x); commit({ table: 'cash_closings', type: 'INSERT', row: x }); return x;
     },
+    async updateCustomerInfo(id, { name, owner_name, phone, location }) {
+      const m = requireActive(); if (!isOwner(m)) throw new Error('تعديل بيانات التاجر للمدير العام بس');
+      const c = db.customers.find((x) => x.id === id);
+      if (!c) throw new Error('العميل غير موجود');
+      if (!String(name || '').trim()) throw new Error('اكتب اسم المحل');
+      if (String(phone || '').trim() && db.customers.some((x) => x.id !== id && x.rep_id === c.rep_id && !['rejected', 'moved', 'deleted'].includes(x.status) && !x.moved_to && normPhone(x.phone) === normPhone(phone))) throw new Error('رقم التليفون ده متسجل لعميل تاني عند نفس المندوب');
+      Object.assign(c, { name: name.trim(), owner_name: (owner_name || '').trim() || null, phone: (phone || '').trim() || null, location: (location || '').trim() || null });
+      commit({ table: 'customers', type: 'UPDATE', row: c });
+    },
     async deleteCustomer(id) {
       const m = requireActive(); if (!isOwner(m)) throw new Error('حذف التاجر للمدير العام بس');
       const c = db.customers.find((x) => x.id === id);
@@ -642,6 +651,7 @@ export async function SupabaseBackend() {
     async codeCustomer(id, approve, code) { const { error } = await sb.rpc('code_customer', { p_id: id, p_approve: !!approve, p_code: code || null }); fail(error); changed(); },
     async receive({ closing_id, rep_id, cash, wallet, note }) { const { data, error } = await sb.from('cash_receipts').insert({ closing_id: closing_id || null, rep_id, cash: Number(cash) || 0, wallet: Number(wallet) || 0, note: note || null }).select().single(); fail(error); return done(data); },
     async deleteCustomer(id) { const { error } = await sb.rpc('delete_customer', { p_id: id }); fail(error); changed(); },
+    async updateCustomerInfo(id, { name, owner_name, phone, location }) { const { error } = await sb.rpc('update_customer_info', { p_id: id, p_name: name, p_owner_name: owner_name, p_phone: phone, p_location: location }); fail(error); changed(); },
     async transferCustomers({ ids, to, withDebt }) { const { data, error } = await sb.rpc('transfer_customers', { p_ids: ids, p_to: to, p_with_debt: !!withDebt }); fail(error); changed(); return data; },
     async closeCash({ agency_id, note, sheet }) { const { data, error } = await sb.rpc('close_cash', { p_agency: agency_id, p_note: note || null, p_rows: sheet?.rows || [] }); fail(error); return done(data); },
     async closeDay({ note } = {}) { const { data, error } = await sb.from('day_closings').insert({ note: note || null }).select().single(); fail(error); return done(data); },

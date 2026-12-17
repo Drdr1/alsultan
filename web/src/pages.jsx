@@ -419,7 +419,7 @@ export function CustomerPage({ id }) {
       {(s.balance <= 0.009 || owner) && <Button size="sm" variant="danger" onClick={async () => { try { await api.deleteCustomer(c.id); toast('تم حذف ' + c.name); back(); } catch (e) { setDelErr(e.message); } }}><X />حذف</Button>}
       <Button size="sm" variant="outline" onClick={() => { setDel(false); setDelErr(''); }}>إلغاء</Button>
       {delErr && <div className="w-full text-danger">{delErr}</div>}
-    </div> : <Button size="sm" variant="danger-outline" onClick={() => setDel(true)}><X />حذف التاجر</Button>}</div>}
+    </div> : <><Button size="sm" variant="outline" onClick={() => open({ type: 'edit-customer', id: c.id })}><PencilLine />تعديل البيانات</Button><Button size="sm" variant="danger-outline" onClick={() => setDel(true)}><X />حذف التاجر</Button></>}</div>}
     {s.openItems.length > 0 && <Card>
       <CardHeader><div><CardTitle>الفواتير المفتوحة</CardTitle></div></CardHeader>
       <ul className="divide-y border-t">{s.openItems.map(({ t, left, due }) => { const late = Date.now() > due + DAY; return <li key={t.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-5 py-3">

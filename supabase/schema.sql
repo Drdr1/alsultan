@@ -253,6 +253,10 @@ begin
   if new.opening_amount is distinct from old.opening_amount or new.opening_date is distinct from old.opening_date then
     raise exception 'الرصيد الافتتاحي لا يعدل';
   end if;
+  -- the trader's details (shop, owner, phone, address): owners only (DR 2026-12-17)
+  if (new.name, new.owner_name, new.phone, new.location) is distinct from (old.name, old.owner_name, old.phone, old.location) and not public.is_owner() then
+    raise exception 'تعديل بيانات التاجر للمدير العام بس';
+  end if;
   insert into public.audit_log (entity, entity_id, action, details)
   values ('customer', old.id::text, 'update', jsonb_build_object('before', to_jsonb(old), 'after', to_jsonb(new)));
   return new;
@@ -638,6 +642,23 @@ begin
   if not found then raise exception 'العميل غير موجود'; end if;
 end $$;
 
+
+-- تعديل بيانات التاجر (owners only, checked in guard_customer_update); the phone stays unique per rep
+create or replace function public.update_customer_info(p_id uuid, p_name text, p_owner_name text, p_phone text, p_location text) returns void
+language plpgsql security invoker set search_path = public as $$
+declare c public.customers;
+begin
+  select * into c from public.customers where id = p_id;
+  if c.id is null then raise exception 'العميل غير موجود'; end if;
+  if coalesce(trim(p_name), '') = '' then raise exception 'اكتب اسم المحل'; end if;
+  if coalesce(trim(p_phone), '') <> '' and exists (select 1 from public.customers where id <> p_id and rep_id = c.rep_id
+      and status not in ('rejected','moved','deleted') and moved_to is null and public.norm_phone(phone) = public.norm_phone(p_phone)) then
+    raise exception 'رقم التليفون ده متسجل لعميل تاني عند نفس المندوب';
+  end if;
+  update public.customers set name = trim(p_name), owner_name = nullif(trim(p_owner_name), ''), phone = nullif(trim(p_phone), ''), location = nullif(trim(p_location), '') where id = p_id;
+  if not found then raise exception 'تعديل بيانات التاجر للمدير العام بس'; end if;
+end $$;
+grant execute on function public.update_customer_info(uuid, text, text, text, text) to authenticated;
 
 -- ---------------------------------------------------------------------
 -- نقل العملاء لمندوب تاني (owners or 'credit'). p_with_debt:

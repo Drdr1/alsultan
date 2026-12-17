@@ -15,6 +15,7 @@ export function DialogsProvider({ children }) {
     {d?.type === 'collect' && <CollectDialog id={d.id} onClose={close} />}
     {d?.type === 'invoice' && <InvoiceDialog id={d.id} onClose={close} />}
     {d?.type === 'customer' && <AddCustomerDialog onClose={close} />}
+    {d?.type === 'edit-customer' && <EditCustomerDialog id={d.id} onClose={close} />}
     {d?.type === 'correction' && <CorrectionDialog id={d.id} onClose={close} />}
     {d?.type === 'return' && <ReturnDialog id={d.id} onClose={close} />}
     {d?.type === 'close-day' && <CloseDayDialog day={d.day} onClose={close} />}
@@ -163,6 +164,31 @@ function AddCustomerDialog({ onClose }) {
       {dup && <p className="rounded-md bg-warning-soft px-3 py-2 text-[0.875rem] text-warning">تنبيه: فيه عميل مسجل باسم "{dup.name}"{dup.phone ? ` (${dup.phone})` : ''}</p>}
       <FormError>{error}</FormError>
       <div className="flex gap-2"><Button type="submit" className="flex-1" size="lg" disabled={busy}>{direct ? 'حفظ العميل' : 'إرسال طلب التكويد'}</Button><Button type="button" variant="outline" size="lg" onClick={onClose}>إلغاء</Button></div>
+    </form>
+  </Dialog>;
+}
+
+function EditCustomerDialog({ id, onClose }) {
+  const { api, data, toast } = useApp();
+  const c = data.customers.find((x) => x.id === id);
+  const { busy, error, submit } = useSubmit(async (fd) => {
+    const name = String(fd.get('name') || '').trim(); if (!name) throw new Error('اكتب اسم المحل');
+    await api.updateCustomerInfo(id, { name, owner_name: fd.get('owner_name'), phone: fd.get('phone'), location: fd.get('location') });
+    toast('تم حفظ بيانات ' + name);
+  }, onClose);
+  if (!c) return null;
+  return <Dialog open onClose={onClose} title={'تعديل بيانات · ' + c.name} width="max-w-lg">
+    <form onSubmit={submit} className="grid gap-4" noValidate>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="اسم المحل"><Input name="name" defaultValue={c.name} required /></Field>
+        <Field label="اسم صاحب المحل"><Input name="owner_name" defaultValue={c.owner_name || ''} /></Field>
+      </div>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="رقم التليفون"><Input name="phone" inputMode="tel" dir="ltr" defaultValue={c.phone || ''} /></Field>
+        <Field label="العنوان"><Input name="location" defaultValue={c.location || ''} /></Field>
+      </div>
+      <FormError>{error}</FormError>
+      <div className="flex gap-2"><Button type="submit" className="flex-1" size="lg" disabled={busy}>حفظ</Button><Button type="button" variant="outline" size="lg" onClick={onClose}>إلغاء</Button></div>
     </form>
   </Dialog>;
 }
