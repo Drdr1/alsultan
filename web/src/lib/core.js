@@ -574,7 +574,24 @@ export function DemoBackend() {
 
 export async function SupabaseBackend() {
   const { createClient } = await import('@supabase/supabase-js');
-  const sb = createClient(CFG.supabaseUrl, CFG.supabaseAnonKey);
+  // An expired login (phone asleep, tab in the background) must not break the app: on "JWT expired"
+  // refresh the session once and repeat the request; if the login can't be refreshed, go back to the login page.
+  let sb, refreshing = null;
+  const authFetch = async (input, init = {}) => {
+    const res = await fetch(input, init);
+    const url = typeof input === 'string' ? input : input.url;
+    if ((res.status !== 401 && res.status !== 403) || url.includes('/auth/v1/')) return res;
+    const body = await res.clone().text().catch(() => '');
+    if (!/jwt expired|invalid jwt|jwt.*(expired|invalid)/i.test(body)) return res;
+    refreshing ||= sb.auth.refreshSession().finally(() => { setTimeout(() => { refreshing = null; }, 0); });
+    const { data, error } = await refreshing;
+    if (error || !data.session) { await sb.auth.signOut().catch(() => {}); location.reload(); return res; }
+    const headers = new Headers(init.headers || (typeof input !== 'string' ? input.headers : undefined));
+    headers.set('Authorization', 'Bearer ' + data.session.access_token);
+    return fetch(input, { ...init, headers });
+  };
+  sb = createClient(CFG.supabaseUrl, CFG.supabaseAnonKey, { global: { fetch: authFetch } });
+  const myId = async () => { const { data } = await sb.auth.getSession(); if (!data.session) { location.reload(); throw new Error('ادخل تاني'); } return data.session.user.id; };
   const email = (u) => `${String(u).trim().toLowerCase()}@${CFG.emailDomain || 'alsultan.app'}`;
   const fail = (error) => { if (error) throw new Error(error.message?.replace(/^.*?ERROR:\s*/, '') || 'حصل خطأ'); };
   const profileOf = async (id) => { const { data, error } = await sb.from('profiles').select('*').eq('id', id).single(); fail(error); return data; };
@@ -592,7 +609,9 @@ export async function SupabaseBackend() {
     mode: 'live',
     async session() {
       const { data } = await sb.auth.getSession(); if (!data.session) return null;
-      const { data: p, error } = await sb.from('profiles').select('*').eq('id', data.session.user.id).maybeSingle(); fail(error);
+      const { data: p, error } = await sb.from('profiles').select('*').eq('id', data.session.user.id).maybeSingle();
+      if (error && /jwt/i.test(error.message)) { await sb.auth.signOut().catch(() => {}); return null; } // login can't be renewed: login page
+      fail(error);
       if (!p) await sb.auth.signOut(); // account removed (e.g. test accounts remade): back to the login page
       return p || null;
     },
@@ -612,7 +631,7 @@ export async function SupabaseBackend() {
     },
     async changeMyPassword(oldPw, newPw) {
       if (String(newPw || '').length < 6) throw new Error('كلمة المرور 6 حروف على الأقل');
-      const { data: s } = await sb.auth.getUser(); const { data: p } = await sb.from('profiles').select('username').eq('id', s.user.id).single();
+      const { data: p } = await sb.from('profiles').select('username').eq('id', await myId()).single();
       const { error: e1 } = await sb.auth.signInWithPassword({ email: email(p.username), password: oldPw }); if (e1) throw new Error('كلمة المرور الحالية غلط');
       const { error } = await sb.auth.updateUser({ password: newPw }); if (error) throw new Error(/different/i.test(error.message) ? 'دي نفس كلمة المرور القديمة' : error.message);
     },
@@ -641,8 +660,7 @@ export async function SupabaseBackend() {
       let photo = null;
       if (c.photo) { // upload the shop photo to storage, keep only its path on the customer
         const blob = await (await fetch(c.photo)).blob();
-        const { data: u } = await sb.auth.getUser();
-        photo = `${u.user.id}/${crypto.randomUUID()}.jpg`;
+        photo = `${await myId()}/${crypto.randomUUID()}.jpg`;
         const { error: e } = await sb.storage.from('shop-photos').upload(photo, blob, { contentType: 'image/jpeg' }); fail(e);
       }
       const { data, error } = await sb.rpc('add_customer', { p_photo: photo, p_name: c.name, p_phone: c.phone, p_location: c.location, p_debt_type: null, p_opening: c.opening || 0, p_opening_date: c.opening_date || null, p_rep_id: c.rep_id || null, p_owner_name: c.owner_name || null });
