@@ -753,11 +753,42 @@ create table if not exists public.cash_receipts (
 create unique index if not exists cash_receipts_closing_key on public.cash_receipts(closing_id) where closing_id is not null;
 create index if not exists cash_receipts_rep_idx on public.cash_receipts(rep_id, created_at);
 
+-- عهدة يضيفها المدير العام (Sayed 2026-12-20): money a rep owes the company from before, entered by the owners
+-- (positive adds, negative corrects a mistake). It is custody like any shortfall: the cashier receives it the usual way.
+create table if not exists public.custody_adds (
+  id          uuid primary key default gen_random_uuid(),
+  rep_id      uuid not null references public.profiles(id),
+  amount      numeric(14,2) not null check (amount <> 0),
+  note        text,
+  created_by  uuid not null default auth.uid() references public.profiles(id),
+  created_at  timestamptz not null default now()
+);
+create index if not exists custody_adds_rep_idx on public.custody_adds(rep_id, created_at);
+
 create or replace function public.rep_custody(rid uuid) returns numeric
 language sql stable security definer set search_path = public as $$
   select coalesce((select sum(d.collections) from public.day_closings d where d.rep_id = rid and exists (select 1 from public.cash_receipts r where r.closing_id = d.id)), 0)
-       - coalesce((select sum(r.cash + r.wallet) from public.cash_receipts r where r.rep_id = rid), 0);
+       - coalesce((select sum(r.cash + r.wallet) from public.cash_receipts r where r.rep_id = rid), 0)
+       + coalesce((select sum(a.amount) from public.custody_adds a where a.rep_id = rid), 0);
 $$;
+
+create or replace function public.guard_custody_add() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_owner() then raise exception 'إضافة العهدة للمدير العام بس'; end if;
+  if not exists (select 1 from public.profiles where id = new.rep_id and role = 'rep') then raise exception 'المندوب غير موجود'; end if;
+  new.created_by := auth.uid(); new.created_at := now(); new.note := nullif(trim(new.note), '');
+  if new.amount < 0 and public.rep_custody(new.rep_id) + new.amount < -0.009 then raise exception 'التخفيض أكبر من العهدة اللي عليه'; end if;
+  insert into public.audit_log (entity, entity_id, action, details) values ('custody', new.rep_id::text, 'add', to_jsonb(new));
+  return new;
+end $$;
+drop trigger if exists custody_adds_guard on public.custody_adds;
+create trigger custody_adds_guard before insert on public.custody_adds for each row execute function public.guard_custody_add();
+alter table public.custody_adds enable row level security;
+drop policy if exists custody_adds_select on public.custody_adds;
+create policy custody_adds_select on public.custody_adds for select using (rep_id = auth.uid() or public.can_manage_rep(rep_id));
+drop policy if exists custody_adds_insert on public.custody_adds;
+create policy custody_adds_insert on public.custody_adds for insert with check (public.is_owner());
 
 create or replace function public.guard_receipt_insert() returns trigger
 language plpgsql security definer set search_path = public as $$
@@ -786,6 +817,9 @@ create or replace function public.no_receipt_change() returns trigger
 language plpgsql as $$ begin raise exception 'الاستلامات لا تعدل ولا تتمسح'; end $$;
 drop trigger if exists cash_receipts_lock on public.cash_receipts;
 create trigger cash_receipts_lock before update or delete on public.cash_receipts
+  for each row execute function public.no_receipt_change();
+drop trigger if exists custody_adds_lock on public.custody_adds;
+create trigger custody_adds_lock before update or delete on public.custody_adds
   for each row execute function public.no_receipt_change();
 
 -- تقفيل الخزنة: no fixed hours (like the rep's day). A cash shift covers every receipt of the agency since its
@@ -902,6 +936,7 @@ do $$ begin
   begin alter publication supabase_realtime add table public.agencies;     exception when duplicate_object then null; end;
   begin alter publication supabase_realtime add table public.day_closings; exception when duplicate_object then null; end;
   begin alter publication supabase_realtime add table public.cash_receipts; exception when duplicate_object then null; end;
+  begin alter publication supabase_realtime add table public.custody_adds; exception when duplicate_object then null; end;
   begin alter publication supabase_realtime add table public.cash_closings; exception when duplicate_object then null; end;
 end $$;
 

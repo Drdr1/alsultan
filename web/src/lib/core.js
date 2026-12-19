@@ -28,6 +28,9 @@ export const KIND = { opening: 'رصيد افتتاحي', invoice: 'فاتورة
 export const PERMS = { credit: 'تعديل حد الائتمان', review: 'التصحيح والمرتجعات', coding: 'تكويد العملاء', cash: 'استلام الخزنة', stock: 'قائمة الموقوفين (أمين مخزن)', moves: 'يشوف حركة المناديب' };
 // Cash office: each closing waits for the cashier, who writes what he actually got (cash / Vodafone Cash).
 // What the rep collected but has not handed in yet (e.g. stuck in a wallet with a monthly limit) stays on him as custody (عهدة).
+// custody the owners add by hand (custody_adds) is kept in the receipts list as kind 'add' with cash = -amount,
+// so every custody total includes it; it is never cash received.
+export const custodyAdd = (a) => ({ id: a.id, rep_id: a.rep_id, closing_id: null, cash: -Number(a.amount), wallet: 0, kind: 'add', note: a.note, created_by: a.created_by, created_at: a.created_at });
 export const receivedOf = (receipts, closingId) => (receipts || []).filter((x) => x.closing_id === closingId).reduce((a, x) => a + Number(x.cash) + Number(x.wallet), 0);
 export function custodyOf(closings, receipts, repId) {
   const rc = (receipts || []).filter((x) => x.rep_id === repId);
@@ -42,12 +45,13 @@ export function cashSheet({ reps, closings, receipts, from = 0, to = Infinity })
   const t = (x) => new Date(x.created_at).getTime();
   const upTo = (lim) => (x) => t(x) <= lim;
   const rows = reps.map((r) => {
-    const rc = (receipts || []).filter((x) => x.rep_id === r.id && t(x) > from && t(x) <= to);
+    const rc = (receipts || []).filter((x) => x.rep_id === r.id && x.kind !== 'add' && t(x) > from && t(x) <= to);
     const ids = new Set(rc.map((x) => x.closing_id).filter(Boolean));
     const col = (closings || []).filter((x) => ids.has(x.id)).reduce((a, x) => a + Number(x.collections), 0);
-    const before = from ? custodyOf((closings || []).filter(upTo(from)), (receipts || []).filter(upTo(from)), r.id) : 0;
     const cash = rc.reduce((a, x) => a + Number(x.cash), 0), wallet = rc.reduce((a, x) => a + Number(x.wallet), 0);
-    const custody = Math.round((before + col - cash - wallet) * 100) / 100;
+    // custody added by the owners counts as custody the rep already had (same as the server's close_cash)
+    const custody = Number.isFinite(to) ? custodyOf((closings || []).filter(upTo(to)), (receipts || []).filter(upTo(to)), r.id) : custodyOf(closings, receipts, r.id);
+    const before = Math.round((custody - col + cash + wallet) * 100) / 100;
     return { rep_id: r.id, name: r.full_name, col, before, cash, wallet, got: cash + wallet, custody, n: rc.length };
   }).filter((x) => x.n || x.before > 0.009);
   const sum = (k) => Math.round(rows.reduce((a, x) => a + x[k], 0) * 100) / 100;
@@ -454,6 +458,13 @@ export function DemoBackend() {
       c.reviewed_by = m.id; c.reviewed_at = new Date().toISOString();
       commit({ table: 'customers', type: 'UPDATE', row: c });
     },
+    async addCustody({ rep_id, amount, note }) {
+      const m = requireActive(); if (!isOwner(m)) throw new Error('إضافة العهدة للمدير العام بس');
+      const a = Number(amount); if (!a) throw new Error('اكتب المبلغ');
+      if (a < 0 && custodyOf(db.closings, db.receipts, rep_id) + a < -0.009) throw new Error('التخفيض أكبر من العهدة اللي عليه');
+      const x = custodyAdd({ id: uid(), rep_id, amount: a, note: (note || '').trim() || null, created_by: m.id, created_at: new Date().toISOString() });
+      db.receipts.push(x); commit({ table: 'cash_receipts', type: 'INSERT', row: x }); return x;
+    },
     async receive({ closing_id, rep_id, cash, wallet, note }) {
       const m = requireActive(); if (!hasPerm(m, 'cash')) throw new Error('الاستلام لموظف الخزنة بس');
       if (!repVisible(m, rep_id)) throw new Error('المندوب ده مش عندك');
@@ -651,7 +662,8 @@ export async function SupabaseBackend() {
       const cut = new Date(); cut.setHours(0, 0, 0, 0); cut.setDate(1); cut.setMonth(cut.getMonth() - CARRY_MONTHS);
       const iso = cut.toISOString();
       const carriedP = (async () => { const out = []; for (let from = 0; ; from += 1000) { const { data, error } = await sb.rpc('carried_balances', { p_before: iso }).range(from, from + 999); fail(error); out.push(...data); if (data.length < 1000) break; } return out; })();
-      const [agencies, profiles, customers, recent, closings, receipts, cash_closings, carried, settingsRes] = await Promise.all([fetchAll('agencies', 'name'), fetchAll('profiles', 'created_at'), fetchAll('customers', 'created_at'), fetchAll('transactions', 'occurred_at', (q) => q.or(`occurred_at.gte.${iso},status.eq.pending`)), fetchAll('day_closings', 'day'), fetchAll('cash_receipts', 'created_at'), fetchAll('cash_closings', 'created_at'), carriedP, sb.from('app_settings').select('*')]);
+      const [agencies, profiles, customers, recent, closings, receipts0, cash_closings, carried, settingsRes, adds] = await Promise.all([fetchAll('agencies', 'name'), fetchAll('profiles', 'created_at'), fetchAll('customers', 'created_at'), fetchAll('transactions', 'occurred_at', (q) => q.or(`occurred_at.gte.${iso},status.eq.pending`)), fetchAll('day_closings', 'day'), fetchAll('cash_receipts', 'created_at'), fetchAll('cash_closings', 'created_at'), carriedP, sb.from('app_settings').select('*'), fetchAll('custody_adds', 'created_at').catch(() => [])]);
+      const receipts = [...receipts0, ...adds.map(custodyAdd)].sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
       const repOf = new Map(customers.map((c) => [c.id, c.rep_id])), lastSeen = new Set();
       const carry = [];
       for (const x of carried) {
@@ -674,6 +686,7 @@ export async function SupabaseBackend() {
       fail(error); return done(data);
     },
     async codeCustomer(id, approve, code) { const { error } = await sb.rpc('code_customer', { p_id: id, p_approve: !!approve, p_code: code || null }); fail(error); changed(); },
+    async addCustody({ rep_id, amount, note }) { const { error } = await sb.from('custody_adds').insert({ rep_id, amount: Number(amount), note: note || null }); fail(error); changed(); },
     async receive({ closing_id, rep_id, cash, wallet, note }) { const { data, error } = await sb.from('cash_receipts').insert({ closing_id: closing_id || null, rep_id, cash: Number(cash) || 0, wallet: Number(wallet) || 0, note: note || null }).select().single(); fail(error); return done(data); },
     async deleteCustomer(id) { const { error } = await sb.rpc('delete_customer', { p_id: id }); fail(error); changed(); },
     async updateCustomerInfo(id, { name, owner_name, phone, location }) { const { error } = await sb.rpc('update_customer_info', { p_id: id, p_name: name, p_owner_name: owner_name, p_phone: phone, p_location: location }); fail(error); changed(); },

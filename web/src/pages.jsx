@@ -38,7 +38,7 @@ function RepMoves({ repId, mine }) {
   const since = today.last ? new Date(today.last.created_at).getTime() : 0;
   const after = (x) => new Date(x).getTime() > since;
   const dayTx = (picked ? repTx.filter((t) => label(t) === day) : repTx.filter((t) => t.created_by === repId && after(t.created_at))).sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
-  const paidList = (data.receipts || []).filter((x) => x.rep_id === repId && !x.closing_id && (picked ? dayKey(x.created_at) === day : after(x.created_at)));
+  const paidList = (data.receipts || []).filter((x) => x.rep_id === repId && !x.closing_id && x.kind !== 'add' && (picked ? dayKey(x.created_at) === day : after(x.created_at)));
   const newCust = data.customers.filter((c) => c.rep_id === repId && !c.moved_from && (picked ? dayKey(c.created_at) === day : after(c.created_at)));
   const name = mine ? 'حركتي' : 'حركة المندوب';
   return <DayMoves dayTx={dayTx} paidList={paidList} newCust={newCust} title={picked ? name + ' يوم ' + fmtDate(day + 'T12:00:00') : name} extra={<div className="flex w-full items-center gap-2 sm:w-auto print:hidden">{picked && <Button variant="ghost" size="sm" onClick={() => setDay(null)}>دلوقتي</Button>}<DayPicker day={day} setDay={setDay} /></div>} />;
@@ -340,6 +340,7 @@ export function RepDetail({ id }) {
           {owner && <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="premium" defaultChecked={!!r.premium} className="size-4 accent-[hsl(var(--brand))]" />مندوب بريميوم</label>}
           <FormError>{error}</FormError>
         </form>
+        {owner && <CustodyAdd r={r} debt={s.total} />}
         <div className="mt-4 border-t pt-4">{confirmStop ? <div className="flex flex-wrap items-center gap-2 text-sm"><span className="flex-1">إيقاف الحساب يمنع المندوب من الدخول. متأكد؟</span><Button size="sm" variant="danger" onClick={async () => { await api.updateProfile(id, { active: false }); toast('تم إيقاف حساب ' + r.full_name); back(); }}>إيقاف</Button><Button size="sm" variant="outline" onClick={() => setConfirmStop(false)}>إلغاء</Button></div>
           : <Button size="sm" variant="danger-outline" onClick={() => setConfirmStop(true)}><Lock />إيقاف حساب المندوب</Button>}</div></>}
       </CreditCard></div>
@@ -348,6 +349,24 @@ export function RepDetail({ id }) {
     {can('moves') && <RepMoves repId={r.id} />}
     <Card className="pb-5"><CardHeader><div><CardTitle>عملاء {r.full_name}</CardTitle><CardDescription>{s.customers.length} عميل</CardDescription></div></CardHeader><CustomerTable list={s.customers} /></Card>
   </>;
+}
+
+// عهدة يضيفها المدير العام: money the rep owes from before; the real total on him = debt + custody
+function CustodyAdd({ r, debt }) {
+  const { api, data, toast } = useApp();
+  const [dir, setDir] = useState('1'); const [k, setK] = useState(0);
+  const cu = custodyOf(data.closings, data.receipts, r.id);
+  const { busy, error, submit } = useSubmit(async (fd) => {
+    const amount = parseAmount(fd.get('amount')); if (!(amount > 0)) throw new Error('اكتب المبلغ بالأرقام');
+    await api.addCustody({ rep_id: r.id, amount: amount * Number(dir), note: fd.get('note') });
+    toast((dir === '1' ? 'اتضاف ' : 'اتخصم ') + money(amount) + ' عهدة على ' + r.full_name); setK((x) => x + 1);
+  });
+  return <form key={k} onSubmit={submit} className="mt-4 grid gap-2 border-t pt-4" noValidate>
+    <div className="flex flex-wrap items-center justify-between gap-2 text-sm"><span className="font-semibold">العهدة</span><span className="text-muted-foreground">الإجمالي عليه <span className="tnum font-bold text-foreground">{money(debt + cu)}</span> = مديونية {money(debt)} + عهدة {money(cu)}</span></div>
+    <Segmented value={dir} onChange={setDir} options={[['1', 'إضافة عهدة'], ['-1', 'تخفيض']]} className="w-full [&>button]:flex-1 [&>button]:justify-center" />
+    <div className="flex flex-wrap items-end gap-2"><div className="flex-[1_1_120px]"><MoneyInput name="amount" placeholder="المبلغ" className="text-end" /></div><div className="flex-[2_1_160px]"><Input name="note" placeholder="ملاحظة" /></div><Button type="submit" variant="outline" disabled={busy}>حفظ</Button></div>
+    <FormError>{error}</FormError>
+  </form>;
 }
 
 /* ================= customer ================= */
@@ -726,7 +745,7 @@ export function ReportPage() {
     const custody = custodyOf(data.closings.filter(asOf), rcs.filter(asOf), r.id);
     // custody paid back that day is listed apart (tab عهدة); collection stays the full amount, الخزنة = what really came in
     const short = cls.filter((x) => rcs.some((y) => y.closing_id === x.id)).reduce((a, x) => a + Math.max(0, Number(x.collections) - receivedOf(rcs, x.id)), 0);
-    const paidRc = rcs.filter((x) => x.rep_id === r.id && !x.closing_id && dayKey(x.created_at) === day);
+    const paidRc = rcs.filter((x) => x.rep_id === r.id && !x.closing_id && x.kind !== 'add' && dayKey(x.created_at) === day);
     const paid = paidRc.reduce((a, x) => a + Number(x.cash) + Number(x.wallet), 0);
     const limit = Number(r.credit_limit) || 0;
     return { r, total, limit, over: total > limit, pct: limit ? total / limit : 0, inv: sum('invoice'), col: sum('collection'), short, paid, paidRc, ret: sum('return'), td, moves: td.filter((t) => t.kind === 'invoice' || t.kind === 'collection').length, closing, got, waitCash, custody };
@@ -759,7 +778,7 @@ export function ReportPage() {
         { name: 'التقفيلات', head: ['المندوب', 'اليوم', 'وقت التقفيل', 'تحصيل', 'فواتير', 'مرتجعات', 'استلمت الخزنة', 'وقت الاستلام'],
           rows: [...(src.closings || [])].sort((a, b) => new Date(a.created_at) - new Date(b.created_at)).map((x) => { const y = (src.receipts || []).find((q) => q.closing_id === x.id); return [pn(x.rep_id), x.day, dt(x.created_at), Number(x.collections), Number(x.invoices), Number(x.returns), y ? Number(y.cash) + Number(y.wallet) : 'مستني', y ? dt(y.created_at) : '']; }) },
         { name: 'الخزنة', head: ['الوقت', 'المندوب', 'نقدي', 'فودافون كاش', 'البيان', 'ملاحظة', 'استلم'],
-          rows: [...(src.receipts || [])].sort((a, b) => new Date(a.created_at) - new Date(b.created_at)).map((x) => [dt(x.created_at), pn(x.rep_id), Number(x.cash), Number(x.wallet), x.closing_id ? 'تقفيل ' + ((src.closings || []).find((c) => c.id === x.closing_id)?.day || '') : 'استلام باقي', x.note || '', pn(x.created_by)]) },
+          rows: [...(src.receipts || [])].sort((a, b) => new Date(a.created_at) - new Date(b.created_at)).map((x) => [dt(x.created_at), pn(x.rep_id), Number(x.cash), Number(x.wallet), x.kind === 'add' ? 'عهدة أضافها المدير' : x.closing_id ? 'تقفيل ' + ((src.closings || []).find((c) => c.id === x.closing_id)?.day || '') : 'استلام باقي', x.note || '', pn(x.created_by)]) },
       ]);
     } finally { setBacking(false); }
   };  return <>
@@ -958,8 +977,8 @@ export function CashPage() {
   const repOf = (id) => reps.find((r) => r.id === id);
   const waiting = pendingReceipt(data.closings, rc).filter((x) => repOf(x.rep_id)).sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
   const custody = reps.map((r) => ({ r, amt: custodyOf(data.closings, rc, r.id) })).filter((x) => x.amt > 0.009).sort((a, b) => b.amt - a.amt);
-  const todayRc = rc.filter((x) => dayKey(x.created_at) === dayKey());
-  const log = [...rc].sort((a, b) => new Date(b.created_at) - new Date(a.created_at)).slice(0, 15);
+  const todayRc = rc.filter((x) => x.kind !== 'add' && dayKey(x.created_at) === dayKey());
+  const log = [...rc].filter((x) => x.kind !== 'add').sort((a, b) => new Date(b.created_at) - new Date(a.created_at)).slice(0, 15);
   const dt = (x) => new Intl.DateTimeFormat('ar-EG-u-nu-latn', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(x));
   const sumOf = (xs, k) => xs.reduce((a, x) => a + Number(x[k]), 0);
   return <>
