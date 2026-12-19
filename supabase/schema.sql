@@ -131,7 +131,7 @@ begin
   elsif auth.uid() is not null then
     -- managers: only reps inside their scopes, never permissions, never move a rep outside their scopes
     if not public.can_manage_rep(old.id) then raise exception 'الحساب ده مش في صلاحياتك'; end if;
-    if new.role <> old.role or new.scopes is distinct from old.scopes or new.title is distinct from old.title or new.perms is distinct from old.perms then raise exception 'الصلاحيات بيحددها المدير العام بس'; end if;
+    if new.role <> old.role or new.scopes is distinct from old.scopes or new.title is distinct from old.title or new.perms is distinct from old.perms or new.premium is distinct from old.premium then raise exception 'الصلاحيات بيحددها المدير العام بس'; end if;
     if not public.in_my_scopes(new.agency_id, new.rep_type) then raise exception 'مينفعش تنقل مندوب لحاجة مش في صلاحياتك'; end if;
     -- rep type / agency / stopping an account: owners and the accountant ('credit') only; supervisors just view
     if not public.has_perm('credit') and (new.rep_type is distinct from old.rep_type or new.agency_id is distinct from old.agency_id or new.active is distinct from old.active) then raise exception 'التعديل ده للمحاسب والمدير العام بس'; end if;
@@ -545,6 +545,20 @@ drop index if exists public.customers_phone_key;
 -- one shop can be served by several reps (e.g. retail + premium): the phone is unique per rep only (DR 2026-12-15)
 drop index if exists public.customers_phone_key2;
 create unique index if not exists customers_phone_rep_key on public.customers (rep_id, public.norm_phone(phone)) where status not in ('rejected','moved','deleted') and moved_to is null and coalesce(phone, '') <> '';
+-- Premium reps (DR/Sayed 2026-12-19): only they may register a shop another rep already has.
+-- Every other rep: a phone already registered under ANY rep is refused (unless that rep is premium).
+alter table public.profiles add column if not exists premium boolean not null default false;
+create or replace function public.phone_conflict(p text, r uuid, except_id uuid default null) returns text
+language sql stable security definer set search_path = public as $$
+  select case when c.rep_id = r then format('رقم التليفون ده متسجل عند نفس المندوب (%s)', c.name)
+              else format('رقم التليفون ده متسجل عند المندوب %s (%s)', rp.full_name, c.name) end
+  from public.customers c join public.profiles rp on rp.id = c.rep_id
+  where coalesce(trim(p), '') <> '' and public.norm_phone(c.phone) = public.norm_phone(p)
+    and c.status not in ('rejected','moved','deleted') and c.moved_to is null
+    and (except_id is null or c.id <> except_id)
+    and (c.rep_id = r or not (rp.premium or coalesce((select premium from public.profiles where id = r), false)))
+  order by (c.rep_id = r) desc limit 1
+$$;
 drop function if exists public.phone_owner(text);
 create or replace function public.phone_owner(p text, r uuid) returns text
 language sql stable security definer set search_path = public as $$
@@ -561,7 +575,7 @@ declare c public.customers;
 begin
   c.name := trim(p_name); c.owner_name := nullif(trim(p_owner_name),''); c.phone := nullif(trim(p_phone),''); c.location := nullif(trim(p_location),''); c.photo := nullif(p_photo,'');
   if public.customer_missing(c) is not null then raise exception 'ناقص: %', public.customer_missing(c); end if;
-  if public.phone_owner(c.phone, coalesce(p_rep_id, auth.uid())) is not null then raise exception 'رقم التليفون ده متسجل عند نفس المندوب (%)', public.phone_owner(c.phone, coalesce(p_rep_id, auth.uid())); end if;
+  if public.phone_conflict(c.phone, coalesce(p_rep_id, auth.uid())) is not null then raise exception '%', public.phone_conflict(c.phone, coalesce(p_rep_id, auth.uid())); end if;
   insert into public.customers (rep_id, name, owner_name, phone, location, photo, debt_type, opening_amount, opening_date)
   values (coalesce(p_rep_id, auth.uid()), c.name, c.owner_name, c.phone, c.location, c.photo, p_debt_type,
           greatest(coalesce(p_opening, 0), 0), p_opening_date)
@@ -651,9 +665,8 @@ begin
   select * into c from public.customers where id = p_id;
   if c.id is null then raise exception 'العميل غير موجود'; end if;
   if coalesce(trim(p_name), '') = '' then raise exception 'اكتب اسم المحل'; end if;
-  if coalesce(trim(p_phone), '') <> '' and exists (select 1 from public.customers where id <> p_id and rep_id = c.rep_id
-      and status not in ('rejected','moved','deleted') and moved_to is null and public.norm_phone(phone) = public.norm_phone(p_phone)) then
-    raise exception 'رقم التليفون ده متسجل لعميل تاني عند نفس المندوب';
+  if public.norm_phone(p_phone) is distinct from public.norm_phone(c.phone) and public.phone_conflict(p_phone, c.rep_id, p_id) is not null then
+    raise exception '%', public.phone_conflict(p_phone, c.rep_id, p_id);
   end if;
   update public.customers set name = trim(p_name), owner_name = nullif(trim(p_owner_name), ''), phone = nullif(trim(p_phone), ''), location = nullif(trim(p_location), '') where id = p_id;
   if not found then raise exception 'تعديل بيانات التاجر للمدير العام بس'; end if;

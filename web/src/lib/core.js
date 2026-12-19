@@ -79,6 +79,14 @@ export function dayLabeler(closings, txs, repId) {
 // The rep's open day started before today = he didn't close yesterday.
 export const unclosedDay = (closings, txs, repId, now = Date.now()) => { const d = openDay(closings, txs, repId).day; return d && d < dayKey(now) ? d : null; };
 // Phone numbers compared by digits only (+20 / 0020 prefix = 0).
+// Premium reps may register a shop another rep already has; every other rep may not (same rep: never).
+export function phoneConflict(db, phone, repId, exceptId) {
+  if (!normPhone(phone)) return null;
+  const prem = (id) => !!db.profiles.find((x) => x.id === id)?.premium;
+  const hits = db.customers.filter((x) => x.id !== exceptId && !['rejected', 'moved', 'deleted'].includes(x.status) && !x.moved_to && normPhone(x.phone) === normPhone(phone) && (x.rep_id === repId || !(prem(x.rep_id) || prem(repId))));
+  const c = hits.find((x) => x.rep_id === repId) || hits[0]; if (!c) return null;
+  return c.rep_id === repId ? `رقم التليفون ده متسجل عند نفس المندوب (${c.name})` : `رقم التليفون ده متسجل عند المندوب ${db.profiles.find((x) => x.id === c.rep_id)?.full_name || ''} (${c.name})`;
+}
 export const normPhone = (p) => { let d = String(p || '').replace(/[٠-٩]/g, (x) => '٠١٢٣٤٥٦٧٨٩'.indexOf(x)).replace(/\D/g, ''); if (d.startsWith('0020')) d = d.slice(4); if (d.startsWith('20') && d.length === 12) d = d.slice(2); if (d.length === 10 && d[0] === '1') d = '0' + d; return d; };
 // Everything a new customer needs before he can be coded (activated).
 // owner switches (app_settings): coding and shop photo start off (Sayed 2026-12-01), turned on later from settings
@@ -417,8 +425,7 @@ export function DemoBackend() {
       const miss = missingFor({ name: (name || '').trim(), owner_name: (owner_name || '').trim(), phone: (phone || '').trim(), location: (location || '').trim(), photo }, settingsOf(demoSettings()));
       if (miss.length) throw new Error('ناقص: ' + miss.join('، '));
       const forRep = m.role === 'admin' && rep_id ? rep_id : m.id;
-      const taken = db.customers.find((x) => x.rep_id === forRep && !['rejected', 'moved', 'deleted'].includes(x.status) && !x.moved_to && normPhone(x.phone) === normPhone(phone));
-      if (taken) throw new Error(`رقم التليفون ده متسجل عند نفس المندوب (${taken.name})`);
+      const clash = phoneConflict(db, phone, forRep); if (clash) throw new Error(clash);
       if (m.role === 'admin' && rep_id && !repVisible(m, rep_id)) throw new Error('المندوب ده مش في توكيلك');
       const owner = m.role === 'admin' && rep_id ? db.profiles.find((x) => x.id === rep_id) : m;
       const debt_type = owner?.rep_type || 'retail';
@@ -479,7 +486,7 @@ export function DemoBackend() {
       const c = db.customers.find((x) => x.id === id);
       if (!c) throw new Error('العميل غير موجود');
       if (!String(name || '').trim()) throw new Error('اكتب اسم المحل');
-      if (String(phone || '').trim() && db.customers.some((x) => x.id !== id && x.rep_id === c.rep_id && !['rejected', 'moved', 'deleted'].includes(x.status) && !x.moved_to && normPhone(x.phone) === normPhone(phone))) throw new Error('رقم التليفون ده متسجل لعميل تاني عند نفس المندوب');
+      const clash = normPhone(phone) !== normPhone(c.phone) && phoneConflict(db, phone, c.rep_id, id); if (clash) throw new Error(clash);
       Object.assign(c, { name: name.trim(), owner_name: (owner_name || '').trim() || null, phone: (phone || '').trim() || null, location: (location || '').trim() || null });
       commit({ table: 'customers', type: 'UPDATE', row: c });
     },
@@ -548,7 +555,7 @@ export function DemoBackend() {
       if ('is_owner' in patch && !!patch.is_owner !== !!p.is_owner) throw new Error('مينفعش تغيير المدير العام من هنا');
       if (!isOwner(m)) {
         if (!repVisible(m, id)) throw new Error('الحساب ده مش في صلاحياتك');
-        if (('role' in patch && patch.role !== p.role) || 'scopes' in patch || 'title' in patch || 'perms' in patch) throw new Error('الصلاحيات بيحددها المدير العام بس');
+        if (('role' in patch && patch.role !== p.role) || 'scopes' in patch || 'title' in patch || 'perms' in patch || ('premium' in patch && !!patch.premium !== !!p.premium)) throw new Error('الصلاحيات بيحددها المدير العام بس');
         if (!inScopes(m, { ...p, ...patch })) throw new Error('مينفعش تنقل مندوب لحاجة مش في صلاحياتك');
       } else if (isOwner(p) && p.id !== m.id) throw new Error('مينفعش تعدّل حساب مدير عام تاني');
       if ('credit_limit' in patch && Number(patch.credit_limit) !== Number(p.credit_limit) && !hasPerm(m, 'credit')) throw new Error('تعديل حد الائتمان للمحاسب والمدير العام بس');

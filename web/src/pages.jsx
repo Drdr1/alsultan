@@ -310,13 +310,14 @@ export function AccountsPage() {
 }
 
 export function RepDetail({ id }) {
-  const { data, summaryOf, api, toast, back, agencies, agency, agencyName, can, stats } = useApp();
+  const { data, summaryOf, api, toast, back, agencies, agency, agencyName, can, stats, owner } = useApp();
   const open = useDialogs();
   const r = data.profiles.find((p) => p.id === id);
   const kashf = () => downloadXLSX(`kashf-${r.username || r.id}-${dayKey()}`, statementSheets({ reps: [r], customers: data.customers, stats, agencyName, dayTx: data.transactions.filter((t) => t.rep_id === r.id && t.status === 'approved' && dayLabeler(data.closings, data.transactions, r.id)(t) === dayKey()), day: dayKey(), custody: (x) => custodyOf(data.closings, data.receipts, x) }).slice(1));
   const [confirmStop, setConfirmStop] = useState(false);
   const { busy, error, submit } = useSubmit(async (fd) => {
     const patch = { rep_type: fd.get('rep_type'), agency_id: fd.get('agency_id') || null };
+    if (owner) patch.premium = fd.get('premium') === 'on';
     if (can('credit')) { const limit = parseAmount(fd.get('limit')); if (!(limit >= 0)) throw new Error('اكتب حد الائتمان بالأرقام'); patch.credit_limit = limit; }
     await api.updateProfile(id, patch); toast('تم حفظ بيانات المندوب');
   });
@@ -336,6 +337,7 @@ export function RepDetail({ id }) {
       <div className="xl:col-span-2"><CreditCard sum={s} title={`${r.full_name} · ${REP_TYPE[r.rep_type] || 'مندوب'}${agencyName(r.agency_id) ? ' · ' + agencyName(r.agency_id) : ''}`}>
         {can('credit') && <><form onSubmit={submit} className="mt-5 grid gap-2 border-t pt-4">
           <div className="flex flex-wrap items-end gap-2"><div className="flex-[1_1_140px]"><Field label={can('credit') ? 'حد الائتمان' : 'حد الائتمان (للمحاسب بس)'}><MoneyInput name="limit" className="text-end" defaultValue={money(r.credit_limit)} disabled={!can('credit')} /></Field></div><div className="flex-[1_1_110px]"><Field label="نوع المندوب"><Select name="rep_type" defaultValue={r.rep_type || 'retail'}><option value="retail">قطاعي</option><option value="wholesale">جملة</option></Select></Field></div><div className="flex-[1_1_110px]"><Field label="التوكيل"><Select name="agency_id" defaultValue={r.agency_id || agency}>{agencies.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Select></Field></div><Button type="submit" variant="outline" disabled={busy}>حفظ</Button></div>
+          {owner && <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="premium" defaultChecked={!!r.premium} className="size-4 accent-[hsl(var(--brand))]" />مندوب بريميوم</label>}
           <FormError>{error}</FormError>
         </form>
         <div className="mt-4 border-t pt-4">{confirmStop ? <div className="flex flex-wrap items-center gap-2 text-sm"><span className="flex-1">إيقاف الحساب يمنع المندوب من الدخول. متأكد؟</span><Button size="sm" variant="danger" onClick={async () => { await api.updateProfile(id, { active: false }); toast('تم إيقاف حساب ' + r.full_name); back(); }}>إيقاف</Button><Button size="sm" variant="outline" onClick={() => setConfirmStop(false)}>إلغاء</Button></div>

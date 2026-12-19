@@ -203,7 +203,7 @@ export function RepCard({ r, s, onClick }) {
   return <button onClick={onClick} className={cn('group grid gap-4 rounded-lg border bg-card p-5 text-start shadow-card transition-colors hover:border-foreground/20', s.over && 'border-danger/40')}>
     <div className="flex items-center gap-3">
       <Avatar name={r.full_name.charAt(0)} tone={s.over ? 'danger' : 'brand'} />
-      <div className="min-w-0 flex-1"><div className="truncate font-semibold">{r.full_name}</div><div className="text-xs text-muted-foreground">{[REP_TYPE[r.rep_type] || 'مندوب', agencyName(r.agency_id)].filter(Boolean).join(' · ')} · <span dir="ltr">@{r.username}</span></div></div>
+      <div className="min-w-0 flex-1"><div className="truncate font-semibold">{r.full_name}</div><div className="text-xs text-muted-foreground">{[REP_TYPE[r.rep_type] || 'مندوب', r.premium && 'بريميوم', agencyName(r.agency_id)].filter(Boolean).join(' · ')} · <span dir="ltr">@{r.username}</span></div></div>
       {s.over ? <Badge variant="solid">موقوف</Badge> : <Badge variant={lv === 'warning' ? 'warning' : 'success'} dot>{lv === 'warning' ? 'قريب من الحد' : 'نشط'}</Badge>}
     </div>
     <div>
