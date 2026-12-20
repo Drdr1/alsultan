@@ -317,7 +317,7 @@ export function RepDetail({ id }) {
   const [confirmStop, setConfirmStop] = useState(false);
   const { busy, error, submit } = useSubmit(async (fd) => {
     const patch = { rep_type: fd.get('rep_type'), agency_id: fd.get('agency_id') || null };
-    if (owner) { patch.premium = fd.get('premium') === 'on'; patch.no_photo = fd.get('no_photo') === 'on'; }
+    if (owner) patch.premium = fd.get('premium') === 'on';
     if (can('credit')) { const limit = parseAmount(fd.get('limit')); if (!(limit >= 0)) throw new Error('اكتب حد الائتمان بالأرقام'); patch.credit_limit = limit; }
     await api.updateProfile(id, patch); toast('تم حفظ بيانات المندوب');
   });
@@ -338,7 +338,6 @@ export function RepDetail({ id }) {
         {can('credit') && <><form onSubmit={submit} className="mt-5 grid gap-2 border-t pt-4">
           <div className="flex flex-wrap items-end gap-2"><div className="flex-[1_1_140px]"><Field label={can('credit') ? 'حد الائتمان' : 'حد الائتمان (للمحاسب بس)'}><MoneyInput name="limit" className="text-end" defaultValue={money(r.credit_limit)} disabled={!can('credit')} /></Field></div><div className="flex-[1_1_110px]"><Field label="نوع المندوب"><Select name="rep_type" defaultValue={r.rep_type || 'retail'}><option value="retail">قطاعي</option><option value="wholesale">جملة</option></Select></Field></div><div className="flex-[1_1_110px]"><Field label="التوكيل"><Select name="agency_id" defaultValue={r.agency_id || agency}>{agencies.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Select></Field></div><Button type="submit" variant="outline" disabled={busy}>حفظ</Button></div>
           {owner && <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="premium" defaultChecked={!!r.premium} className="size-4 accent-[hsl(var(--brand))]" />مندوب بريميوم</label>}
-          {owner && <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="no_photo" defaultChecked={!!r.no_photo} className="size-4 accent-[hsl(var(--brand))]" />يسجل من غير صورة المحل</label>}
           <FormError>{error}</FormError>
         </form>
         {owner && <CustodyAdd r={r} debt={s.total} />}
