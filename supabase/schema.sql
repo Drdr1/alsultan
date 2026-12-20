@@ -131,7 +131,7 @@ begin
   elsif auth.uid() is not null then
     -- managers: only reps inside their scopes, never permissions, never move a rep outside their scopes
     if not public.can_manage_rep(old.id) then raise exception 'الحساب ده مش في صلاحياتك'; end if;
-    if new.role <> old.role or new.scopes is distinct from old.scopes or new.title is distinct from old.title or new.perms is distinct from old.perms or new.premium is distinct from old.premium then raise exception 'الصلاحيات بيحددها المدير العام بس'; end if;
+    if new.role <> old.role or new.scopes is distinct from old.scopes or new.title is distinct from old.title or new.perms is distinct from old.perms or new.premium is distinct from old.premium or new.no_photo is distinct from old.no_photo then raise exception 'الصلاحيات بيحددها المدير العام بس'; end if;
     if not public.in_my_scopes(new.agency_id, new.rep_type) then raise exception 'مينفعش تنقل مندوب لحاجة مش في صلاحياتك'; end if;
     -- rep type / agency / stopping an account: owners and the accountant ('credit') only; supervisors just view
     if not public.has_perm('credit') and (new.rep_type is distinct from old.rep_type or new.agency_id is distinct from old.agency_id or new.active is distinct from old.active) then raise exception 'التعديل ده للمحاسب والمدير العام بس'; end if;
@@ -522,7 +522,9 @@ language sql stable security definer set search_path = public as $$
 $$;
 
 drop function if exists public.add_customer(text, text, text, text, numeric, timestamptz, uuid);
--- A customer can only be coded (activated) when everything is filled in, shop photo included.
+-- A customer can only be coded (activated) when everything is filled in, shop photo included
+-- (except reps the owners let skip the photo, e.g. a broken phone camera: profiles.no_photo, DR 2026-12-20).
+alter table public.profiles add column if not exists no_photo boolean not null default false;
 create or replace function public.customer_missing(c public.customers) returns text
 language sql stable as $$
   select nullif(concat_ws('، ',
@@ -530,7 +532,8 @@ language sql stable as $$
     case when coalesce(trim(c.owner_name), '') = '' then 'اسم صاحب المحل' end,
     case when coalesce(trim(c.phone), '') = '' then 'التليفون' end,
     case when coalesce(trim(c.location), '') = '' then 'العنوان' end,
-    case when coalesce(c.photo, '') = '' and public.setting_on('photo_required') then 'صورة المحل' end), '')
+    case when coalesce(c.photo, '') = '' and public.setting_on('photo_required')
+          and not coalesce((select no_photo from public.profiles where id = c.rep_id), false) then 'صورة المحل' end), '')
 $$;
 
 -- One phone number = one customer (compared by digits; +20 / 0020 means 0).
@@ -573,7 +576,7 @@ create or replace function public.add_customer(
 language plpgsql security invoker set search_path = public as $$
 declare c public.customers;
 begin
-  c.name := trim(p_name); c.owner_name := nullif(trim(p_owner_name),''); c.phone := nullif(trim(p_phone),''); c.location := nullif(trim(p_location),''); c.photo := nullif(p_photo,'');
+  c.name := trim(p_name); c.owner_name := nullif(trim(p_owner_name),''); c.phone := nullif(trim(p_phone),''); c.location := nullif(trim(p_location),''); c.photo := nullif(p_photo,''); c.rep_id := coalesce(p_rep_id, auth.uid());
   if public.customer_missing(c) is not null then raise exception 'ناقص: %', public.customer_missing(c); end if;
   if public.phone_conflict(c.phone, coalesce(p_rep_id, auth.uid())) is not null then raise exception '%', public.phone_conflict(c.phone, coalesce(p_rep_id, auth.uid())); end if;
   insert into public.customers (rep_id, name, owner_name, phone, location, photo, debt_type, opening_amount, opening_date)

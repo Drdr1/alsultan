@@ -96,7 +96,7 @@ export const normPhone = (p) => { let d = String(p || '').replace(/[٠-٩]/g, (x
 // owner switches (app_settings): coding and shop photo start off (Sayed 2026-12-01), turned on later from settings
 export const SETTINGS_DEFAULT = { coding_required: false, photo_required: false, invoice_no_required: false };
 export const settingsOf = (rows) => ({ ...SETTINGS_DEFAULT, ...Object.fromEntries((rows || []).map((r) => [r.key, r.value === true || r.value === 'true'])) });
-export const missingFor = (c, st = SETTINGS_DEFAULT) => [!c.name && 'اسم المحل', !c.owner_name && 'اسم صاحب المحل', !c.phone && 'التليفون', !c.location && 'العنوان', st.photo_required && !c.photo && 'صورة المحل'].filter(Boolean);
+export const missingFor = (c, st = SETTINGS_DEFAULT, noPhoto = false) => [!c.name && 'اسم المحل', !c.owner_name && 'اسم صاحب المحل', !c.phone && 'التليفون', !c.location && 'العنوان', st.photo_required && !noPhoto && !c.photo && 'صورة المحل'].filter(Boolean);
 export const dueOf = (t) => new Date(t.occurred_at).getTime() + (TERM_DAYS - 1) * DAY; // last day of the term for an invoice
 export const TYPE = { retail: 'قطاعي', wholesale: 'جملة' };
 export const REP_TYPE = { retail: 'مندوب قطاعي', wholesale: 'مندوب جملة' };
@@ -426,7 +426,7 @@ export function DemoBackend() {
     },
     async addCustomer({ name, owner_name, phone, location, photo, opening, opening_date, rep_id }) {
       const m = requireActive();
-      const miss = missingFor({ name: (name || '').trim(), owner_name: (owner_name || '').trim(), phone: (phone || '').trim(), location: (location || '').trim(), photo }, settingsOf(demoSettings()));
+      const miss = missingFor({ name: (name || '').trim(), owner_name: (owner_name || '').trim(), phone: (phone || '').trim(), location: (location || '').trim(), photo }, settingsOf(demoSettings()), !!(m.role === 'admin' && rep_id ? db.profiles.find((x) => x.id === rep_id) : m)?.no_photo);
       if (miss.length) throw new Error('ناقص: ' + miss.join('، '));
       const forRep = m.role === 'admin' && rep_id ? rep_id : m.id;
       const clash = phoneConflict(db, phone, forRep); if (clash) throw new Error(clash);
@@ -449,7 +449,7 @@ export function DemoBackend() {
       const c = db.customers.find((x) => x.id === id);
       if (!c || c.status !== 'pending' || !repVisible(m, c.rep_id)) throw new Error('الطلب ده اتراجع قبل كده');
       if (approve) {
-        const miss = missingFor(c, settingsOf(demoSettings())); if (miss.length) throw new Error('مينفعش يتكوّد، ناقص: ' + miss.join('، '));
+        const miss = missingFor(c, settingsOf(demoSettings()), !!db.profiles.find((x) => x.id === c.rep_id)?.no_photo); if (miss.length) throw new Error('مينفعش يتكوّد، ناقص: ' + miss.join('، '));
         const k = String(code || '').trim(); if (!k) throw new Error('اكتب كود العميل');
         if (db.customers.some((x) => x.code === k)) throw new Error('الكود ده متسجل لعميل تاني');
         c.status = 'approved'; c.code = k;
@@ -566,7 +566,7 @@ export function DemoBackend() {
       if ('is_owner' in patch && !!patch.is_owner !== !!p.is_owner) throw new Error('مينفعش تغيير المدير العام من هنا');
       if (!isOwner(m)) {
         if (!repVisible(m, id)) throw new Error('الحساب ده مش في صلاحياتك');
-        if (('role' in patch && patch.role !== p.role) || 'scopes' in patch || 'title' in patch || 'perms' in patch || ('premium' in patch && !!patch.premium !== !!p.premium)) throw new Error('الصلاحيات بيحددها المدير العام بس');
+        if (('role' in patch && patch.role !== p.role) || 'scopes' in patch || 'title' in patch || 'perms' in patch || ('premium' in patch && !!patch.premium !== !!p.premium) || ('no_photo' in patch && !!patch.no_photo !== !!p.no_photo)) throw new Error('الصلاحيات بيحددها المدير العام بس');
         if (!inScopes(m, { ...p, ...patch })) throw new Error('مينفعش تنقل مندوب لحاجة مش في صلاحياتك');
       } else if (isOwner(p) && p.id !== m.id) throw new Error('مينفعش تعدّل حساب مدير عام تاني');
       if ('credit_limit' in patch && Number(patch.credit_limit) !== Number(p.credit_limit) && !hasPerm(m, 'credit')) throw new Error('تعديل حد الائتمان للمحاسب والمدير العام بس');

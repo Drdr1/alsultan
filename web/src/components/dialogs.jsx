@@ -138,7 +138,7 @@ function AddCustomerDialog({ onClose }) {
     if (!String(fd.get('phone') || '').trim()) throw new Error('اكتب رقم التليفون');
     if (dupPhone) throw new Error('رقم التليفون ده متسجل عندك قبل كده');
     if (!String(fd.get('location') || '').trim()) throw new Error('اكتب العنوان');
-    if (settings.photo_required && !photo) throw new Error('صوّر المحل');
+    if (settings.photo_required && !me.no_photo && !photo) throw new Error('صوّر المحل');
     const opening = fd.get('opening') ? parseAmount(fd.get('opening')) : 0;
     if (!(opening >= 0)) throw new Error('الرصيد لازم يكون رقم');
     const d = fd.get('opening_date');
@@ -155,7 +155,7 @@ function AddCustomerDialog({ onClose }) {
         <Field label="رقم التليفون"><Input name="phone" inputMode="tel" dir="ltr" required value={phone} onChange={(e) => setPhone(e.target.value)} /></Field>
         <Field label="العنوان"><Input name="location" placeholder="المنطقة - الشارع" required /></Field>
       </div>
-      <PhotoPicker value={photo} onChange={setPhoto} required={settings.photo_required} />
+      <PhotoPicker value={photo} onChange={setPhoto} required={settings.photo_required && !me.no_photo} />
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="الرصيد الحالي (عليه كام)"><MoneyInput name="opening" placeholder="0" className="text-end" /></Field>
         <Field label="تاريخ أقدم فاتورة مفتوحة"><div className="min-w-0 overflow-hidden rounded-md"><Input name="opening_date" type="date" defaultValue={today} min={minD} max={today} /></div></Field>
