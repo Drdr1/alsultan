@@ -69,7 +69,7 @@ export function openDay(closings, txs, repId) {
   const mine = txs.filter((t) => t.rep_id === repId && t.created_by === repId && t.status !== 'rejected' && ms(t.created_at) > last);
   const start = mine.reduce((a, t) => (a == null || ms(t.created_at) < a ? ms(t.created_at) : a), null);
   const sum = (k) => mine.filter((t) => t.kind === k).reduce((a, t) => a + Number(t.amount), 0);
-  return { last: cl[cl.length - 1] || null, txs: mine, day: start == null ? null : dayKey(start), collections: sum('collection'), invoices: sum('invoice'), returns: sum('return'), count: mine.length };
+  return { last: cl[cl.length - 1] || null, txs: mine, day: start == null ? null : dayKey(start - DAY_START),  collections: sum('collection'), invoices: sum('invoice'), returns: sum('return'), count: mine.length };
 }
 // Which day a transaction is counted on: the rep's own entries go to the day he closed them in; anything else by its date.
 export function dayLabeler(closings, txs, repId) {
@@ -81,7 +81,10 @@ export function dayLabeler(closings, txs, repId) {
   };
 }
 // The rep's open day started before today = he didn't close yesterday.
-export const unclosedDay = (closings, txs, repId, now = Date.now()) => { const d = openDay(closings, txs, repId).day; return d && d < dayKey(now) ? d : null; };
+export const unclosedDay = (closings, txs, repId, now = Date.now()) => { const d = openDay(closings, txs, repId).day; return d && d < dayKey(now - DAY_START) ? d : null; };
+// Reps don't close their day any more (Sayed 2026-12-21): it closes by itself at 6 AM Cairo (server cron).
+export const DAY_START = 6 * 3600 * 1000;
+export const lastCutoff = (now = Date.now()) => { const d = new Date(now); d.setHours(6, 0, 0, 0); if (d.getTime() > now) d.setDate(d.getDate() - 1); return d.getTime(); };
 // Phone numbers compared by digits only (+20 / 0020 prefix = 0).
 // Premium reps may register a shop another rep already has; every other rep may not (same rep: never).
 export function phoneConflict(db, phone, repId, exceptId) {
@@ -358,6 +361,18 @@ export function DemoBackend() {
     return tx;
   }
 
+  // demo stand-in for the server's 6 AM cron
+  const autoClose = () => {
+    const cut = lastCutoff();
+    for (const r of db.profiles.filter((p) => p.role === 'rep')) {
+      const last = db.closings.filter((x) => x.rep_id === r.id).reduce((a, x) => Math.max(a, new Date(x.created_at).getTime()), 0);
+      const mine = db.transactions.filter((t) => t.rep_id === r.id && t.created_by === r.id && t.status !== 'rejected' && new Date(t.created_at).getTime() > last && new Date(t.created_at).getTime() <= cut);
+      if (!mine.length) continue;
+      const start = Math.min(...mine.map((t) => new Date(t.created_at).getTime())), sum = (k) => mine.filter((t) => t.kind === k).reduce((a, t) => a + Number(t.amount), 0);
+      db.closings.push({ id: uid(), rep_id: r.id, day: dayKey(start - DAY_START), collections: sum('collection'), invoices: sum('invoice'), returns: sum('return'), remitted: sum('collection'), note: 'تقفيل تلقائي 6 الصبح', created_at: new Date(cut).toISOString() });
+    }
+  };
+
   return {
     mode: 'demo',
     async session() { return me(); },
@@ -409,6 +424,7 @@ export function DemoBackend() {
     async signOut() { setSession(null); },
     async loadAll() {
       const m = me(); if (!m) return { agencies: [], profiles: [], customers: [], transactions: [], closings: [], receipts: [], cash_closings: [], app_settings: [] };
+      autoClose();
       if (m.role === 'admin') {
         if (isOwner(m)) return structuredClone({ agencies: db.agencies, profiles: db.profiles, customers: db.customers, transactions: db.transactions, closings: db.closings, receipts: db.receipts, cash_closings: db.cash_closings, app_settings: demoSettings() });
         const reps = new Set(db.profiles.filter((p) => repVisible(m, p.id)).map((p) => p.id));

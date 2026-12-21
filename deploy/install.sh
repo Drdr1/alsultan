@@ -308,6 +308,8 @@ if rclone ls r2:$BUCKET/ 2>/dev/null | grep -q dump; then rclone ls r2:$BUCKET/ 
 OS
 chmod +x /usr/local/bin/alsultan-testusers /usr/local/bin/alsultan-reset /usr/local/bin/alsultan-backup /usr/local/bin/alsultan-restore /usr/local/bin/alsultan-update /usr/local/bin/alsultan-offsite-setup
 echo "0 3 * * * root /usr/local/bin/alsultan-backup >> /var/log/alsultan-backup.log 2>&1" > /etc/cron.d/alsultan-backup
+# reps' days close by themselves at 6 AM Cairo (hourly run catches up if the server was down at 6)
+echo '1 * * * * root docker exec supabase-db psql -U supabase_admin -d postgres -tAc "select public.auto_close_days()" >> /var/log/alsultan-autoclose.log 2>&1' > /etc/cron.d/alsultan-autoclose
 /usr/local/bin/alsultan-backup || true
 
 log "Done"

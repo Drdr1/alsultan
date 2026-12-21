@@ -468,18 +468,23 @@ create or replace function public.guard_closing_insert() returns trigger
 language plpgsql security definer set search_path = public as $$
 declare me public.profiles;
 begin
-  select * into me from public.profiles where id = auth.uid();
-  if me.id is null or not me.active or me.role <> 'rep' then raise exception 'التقفيل للمندوب بس'; end if;
-  new.rep_id := me.id;
-  new.created_at := now();
+  if current_setting('alsultan.auto_close', true) = 'on' then
+    -- the 6 AM automatic closing (auto_close_days): rep_id and created_at (= the 6 AM cutoff) come from there
+    select * into me from public.profiles where id = new.rep_id;
+  else
+    select * into me from public.profiles where id = auth.uid();
+    if me.id is null or not me.active or me.role <> 'rep' then raise exception 'التقفيل للمندوب بس'; end if;
+    new.rep_id := me.id;
+    new.created_at := now();
+  end if;
   -- totals always come from the ledger (everything since his last closing), never from the phone
-  select min(created_at) at time zone 'Africa/Cairo',
+  select ((min(created_at) at time zone 'Africa/Cairo') - interval '6 hours')::date, -- the day runs 6 AM to 6 AM
          coalesce(sum(amount) filter (where kind = 'collection'), 0),
          coalesce(sum(amount) filter (where kind = 'invoice'), 0),
          coalesce(sum(amount) filter (where kind = 'return'), 0)
     into new.day, new.collections, new.invoices, new.returns
     from public.transactions
-   where rep_id = me.id and created_by = me.id and status <> 'rejected'
+   where rep_id = me.id and created_by = me.id and status <> 'rejected' and created_at <= new.created_at
      and created_at > coalesce((select max(c.created_at) from public.day_closings c where c.rep_id = me.id), '-infinity');
   if new.day is null then raise exception 'مفيش حاجة تتقفل'; end if;
   new.remitted := new.collections; -- the cash handed in is the day's collections
@@ -487,6 +492,27 @@ begin
 end $$;
 drop trigger if exists closings_guard_ins on public.day_closings;
 create trigger closings_guard_ins before insert on public.day_closings for each row execute function public.guard_closing_insert();
+
+-- Reps no longer close their day (Sayed 2026-12-21): every day closes by itself at 6 AM Cairo.
+-- Run by cron on the server (hourly, so a missed run catches up); each closing is stamped at the 6 AM cutoff,
+-- so entries made after 6 AM stay on the new day. Returns how many closings were made.
+create or replace function public.auto_close_days() returns int
+language plpgsql security definer set search_path = public as $$
+declare cutoff timestamptz; r record; n int := 0;
+begin
+  cutoff := (date_trunc('day', now() at time zone 'Africa/Cairo') + interval '6 hours') at time zone 'Africa/Cairo';
+  if cutoff > now() then cutoff := cutoff - interval '1 day'; end if;
+  perform set_config('alsultan.auto_close', 'on', true);
+  for r in select p.id from public.profiles p where p.role = 'rep' and exists (
+      select 1 from public.transactions t where t.rep_id = p.id and t.created_by = p.id and t.status <> 'rejected' and t.created_at <= cutoff
+        and t.created_at > coalesce((select max(c.created_at) from public.day_closings c where c.rep_id = p.id), '-infinity')) loop
+    insert into public.day_closings (rep_id, created_at, note) values (r.id, cutoff, 'تقفيل تلقائي 6 الصبح');
+    n := n + 1;
+  end loop;
+  perform set_config('alsultan.auto_close', 'off', true);
+  return n;
+end $$;
+revoke all on function public.auto_close_days() from public, anon, authenticated;
 create or replace function public.block_update() returns trigger
 language plpgsql as $$ begin raise exception 'التقفيل لا يعدل'; end $$;
 drop trigger if exists closings_no_update on public.day_closings;

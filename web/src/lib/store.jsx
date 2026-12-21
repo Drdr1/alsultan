@@ -124,7 +124,7 @@ export function AppProvider({ children }) {
     fresh.forEach((x) => notify(`تقفيل الخزنة · ${raw.agencies.find((a) => a.id === x.agency_id)?.name || ''}`, `استلم ${money(Number(x.cash) + Number(x.wallet))} ج.م (نقدي ${money(x.cash)} · فودافون ${money(x.wallet)})${Number(x.custody) > 0.009 ? ` · عهدة ${money(x.custody)}` : ''}`, 'cash-' + x.id, '#cash=' + x.agency_id + ':' + x.id));
   }, [cashReports, me]);
   // Reps whose open day started before today (didn't close yesterday). Not blocked, just reported.
-  const unclosedReps = useMemo(() => raw.profiles.filter((p) => p.role === 'rep' && p.active).map((r) => ({ r, day: unclosedDay(raw.closings, raw.transactions, r.id) })).filter((x) => x.day), [raw]);
+  const unclosedReps = useMemo(() => [], []); // days close by themselves at 6 AM now: nothing to remind
   useEffect(() => {
     if (!me || me.role !== 'admin' || stockOnly(me) || permission() !== 'granted') return;
     const fresh = unclosedReps.filter((x) => !notified.current.has('unc-' + x.r.id + x.day));

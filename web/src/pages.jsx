@@ -49,7 +49,7 @@ export function RepHome() {
   const open = useDialogs();
   const sum = summaryOf(me);
   const today = useToday();
-  const late = today.day && today.day < dayKey();
+  const late = false;
   const overdue = sum.customers.filter((c) => stats.get(c.id).overdue).length;
   return <>
     <Greeting name={me.full_name}>
@@ -66,14 +66,12 @@ export function RepHome() {
         <div className="mt-0.5 text-muted-foreground">تحصيل <span className="tnum font-medium text-foreground">{money(today.last.collections)}</span> ج.م · {Number(today.last.collections) <= 0.009 ? <span className="font-medium text-muted-foreground">مفيش تسليم</span> : (data.receipts || []).some((x) => x.closing_id === today.last.id) ? <span className="font-medium text-success">الخزنة استلمت {money(receivedOf(data.receipts, today.last.id))}</span> : <span className="font-medium text-warning">مستني الخزنة</span>}</div></div>
     </div> : <div className={cn('flex flex-wrap items-center gap-3 rounded-lg border p-4', late && 'border-warning/40 bg-warning-soft')}>
       <div className="min-w-0 flex-[1_1_260px]">
-        {late && <div className="mb-2 text-sm font-semibold text-warning">يوم {fmtDate(today.day + 'T12:00:00')} لسه مفتوح</div>}
         <div className="grid grid-cols-3 gap-3 text-sm">
           <div><div className="text-xs text-muted-foreground">تحصيل اليوم</div><div className="tnum font-semibold text-success">{money(today.collections)}</div></div>
           <div><div className="text-xs text-muted-foreground">فواتير اليوم</div><div className="tnum font-semibold">{money(today.invoices)}</div></div>
           <div><div className="text-xs text-muted-foreground">مرتجعات</div><div className="tnum font-semibold">{money(today.returns)}</div></div>
         </div>
       </div>
-      <Button variant={late ? 'danger' : 'outline'} className="max-sm:w-full" disabled={!today.count} onClick={() => open({ type: 'close-day' })}><Lock />تقفيل اليوم</Button>
     </div>}
     {sum.over && <div role="alert" className="flex items-start gap-3 rounded-lg border border-danger/30 bg-danger-soft p-4">
       <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-danger text-white"><Lock className="size-4" /></span>
